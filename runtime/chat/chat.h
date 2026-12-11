@@ -130,6 +130,10 @@ void mark_read(int channel, const std::string &peer = "");
 bool say(int channel, const std::string &peer, const std::string &text, std::string *why);
 bool share(int channel, const std::string &peer, int kind, const std::string &a, const std::string &b, std::string *why);
 size_t max_text();                // bytes
+// (tests) a line someone shared, as if it had come in that chat (GLOBAL, GENERAL): the game it names, a key or a room
+void test_share(int channel, const std::string &game, int kind, const std::string &a, const std::string &b);
+// (tests) the port's environment variable read: "game,kind,a,b;..." or "...|..." (kind 1 a key, 2 a room), each a Global line
+void test_shares(const char *spec);
 
 // people
 std::vector<Person> people();
