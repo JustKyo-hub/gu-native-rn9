@@ -314,7 +314,8 @@ static const char *builtin_src(const char *name, int *stage) {
     // the filter's three rows (rgb weights, offset), g.x its gamma exponent; h (HDR): x the paper white in 10000s of nits,
     // y where the SDR white goes (in paper whites), z the knee above which the picture's light is spread up to y; s (the PS1
     // filter's scanlines, [Graphics] PS1Filter; x 0: none): y the picture's lines, darker by up to w between them, z the field
-    // (1: a quarter of w less, on every other picture: the flicker, as MH4U for Android's)
+    // (1: a quarter of w less, on every other picture: the flicker, as MH4U for Android's); g.y (v11, [Colour] Vignette): the
+    // vignette's darkening at the corners (0: none), g.z the picture's width over its height (runtime/vignette.h's rule)
     if (!strcmp(name, "present.color") || !strcmp(name, "present.hdr")) {
         *stage = STAGE_FRAGMENT;
         if (name[8] == 'c')
@@ -327,6 +328,11 @@ static const char *builtin_src(const char *name, int *stage) {
                    "  vec4 c = vec4(pow(max(texture(t, uv).rgb, vec3(0.0)), vec3(pc.g.x)), 1.0);\n"
                    "  vec3 s = clamp(vec3(dot(pc.r0, c), dot(pc.r1, c), dot(pc.r2, c)), 0.0, 1.0);\n"
                    "  if (pc.s.x > 0.5) s *= 1.0 - (0.5 - 0.5 * cos(6.2831853 * uv.y * pc.s.y)) * pc.s.w * (1.0 - 0.25 * pc.s.z);\n"
+                   "  if (pc.g.y > 0.0) {\n"  // (v11: the vignette, g.y its strength, g.z the picture's width over its height)
+                   "    vec2 q = (uv - 0.5) * vec2(pc.g.z, 1.0);\n"
+                   "    float t = clamp((length(q) / length(vec2(pc.g.z, 1.0) * 0.5) - 0.4) / 0.6, 0.0, 1.0);\n"
+                   "    s *= 1.0 - pc.g.y * t * t * (3.0 - 2.0 * t);\n"
+                   "  }\n"
                    "  o = vec4(s, 1.0);\n"
                    "}\n";
         return "#version 450\n"
@@ -342,6 +348,11 @@ static const char *builtin_src(const char *name, int *stage) {
                "  vec4 c = vec4(pow(max(texture(t, uv).rgb, vec3(0.0)), vec3(pc.g.x)), 1.0);\n"
                "  vec3 s = clamp(vec3(dot(pc.r0, c), dot(pc.r1, c), dot(pc.r2, c)), 0.0, 1.0);\n"
                "  if (pc.s.x > 0.5) s *= 1.0 - (0.5 - 0.5 * cos(6.2831853 * uv.y * pc.s.y)) * pc.s.w * (1.0 - 0.25 * pc.s.z);\n"
+               "  if (pc.g.y > 0.0) {\n"  // (v11: the vignette, g.y its strength, g.z the picture's width over its height)
+               "    vec2 q = (uv - 0.5) * vec2(pc.g.z, 1.0);\n"
+               "    float t = clamp((length(q) / length(vec2(pc.g.z, 1.0) * 0.5) - 0.4) / 0.6, 0.0, 1.0);\n"
+               "    s *= 1.0 - pc.g.y * t * t * (3.0 - 2.0 * t);\n"
+               "  }\n"
                "  vec3 l = pow(s, vec3(2.2));\n"  // (the light, in paper whites: an SDR screen's gamma)
                "  float m = max(l.r, max(l.g, l.b));\n"
                "  if (m > pc.h.z) { float x = (m - pc.h.z) / (1.0 - pc.h.z); l *= (m + (pc.h.y - 1.0) * x * x) / m; }\n"
@@ -550,6 +561,68 @@ static const char *builtin_src(const char *name, int *stage) {
                "  float lobe = max(-FSR_RCAS_LIMIT, min(max(max(lobe3.r, lobe3.g), lobe3.b), 0.0)) * pc.c.x;\n"
                "  float rcpl = rcp_med(4.0 * lobe + 1.0);\n"
                "  o = vec4((lobe * b + lobe * d + lobe * h + lobe * f + e) * rcpl, ee.a);\n"
+               "}\n";
+    }
+    // SGSR 1 (v11, [Display] UpscaleFilter SGSR1: exec.c vk_fsr1_scale's one pass): Snapdragon Game Super Resolution 1,
+    // github.com/SnapdragonGameStudios/snapdragon-gsr sgsr/v1/include/glsl/sgsr1_shader_mobile.frag (BSD-3-Clause, Qualcomm
+    // Innovation Center: THIRD_PARTY_NOTICES, licenses/SGSR1.txt), its RGBA mode (the green as the luma), edge threshold
+    // 8/255, the 23/255 clamp, for Vulkan (its UseUniformBlock: here push constants). The 3D picture scaled up to the target
+    // in one full-screen draw, its edges sharpened. pc.view: 1 / the picture's size, its size; pc.o: 1 / the target's size,
+    // z its edge sharpness (1 + the sharpness row, 1..2)
+    if (!strcmp(name, "sgsr1.frag")) {
+        *stage = STAGE_FRAGMENT;
+        return "#version 450\n"
+               "layout(set = 0, binding = 0) uniform sampler2D t;\n"
+               "layout(push_constant) uniform P { vec4 view; vec4 o; } pc;\n"
+               "layout(location = 0) out vec4 o;\n"
+               "float fastLanczos2(float x) { float wA = x - 4.0; float wB = x * wA - wA; wA *= wA; return wB * wA; }\n"
+               "vec2 weightY(float dx, float dy, float c, float std) {\n"
+               "  float x = ((dx * dx) + (dy * dy)) * 0.55 + clamp(abs(c) * std, 0.0, 1.0);\n"
+               "  float w = fastLanczos2(x);\n"
+               "  return vec2(w, w * c);\n"
+               "}\n"
+               "void main() {\n"
+               "  vec2 uv = gl_FragCoord.xy * pc.o.xy;\n"
+               "  vec4 color = vec4(textureLod(t, uv, 0.0).rgb, 0.0);\n"
+               "  vec2 imgCoord = uv * pc.view.zw + vec2(-0.5, 0.5);\n"
+               "  vec2 imgCoordPixel = floor(imgCoord);\n"
+               "  vec2 coord = imgCoordPixel * pc.view.xy;\n"
+               "  vec2 pl = imgCoord - imgCoordPixel;\n"
+               "  vec4 left = textureGather(t, coord, 1);\n"
+               "  float edgeVote = abs(left.z - left.y) + abs(color.g - left.y) + abs(color.g - left.z);\n"
+               "  if (edgeVote > 8.0 / 255.0) {\n"
+               "    coord.x += pc.view.x;\n"
+               "    vec4 right = textureGather(t, coord + vec2(pc.view.x, 0.0), 1);\n"
+               "    vec4 upDown;\n"
+               "    upDown.xy = textureGather(t, coord + vec2(0.0, -pc.view.y), 1).wz;\n"
+               "    upDown.zw = textureGather(t, coord + vec2(0.0, pc.view.y), 1).yx;\n"
+               "    float mean = (left.y + left.z + right.x + right.w) * 0.25;\n"
+               "    left = left - vec4(mean);\n"
+               "    right = right - vec4(mean);\n"
+               "    upDown = upDown - vec4(mean);\n"
+               "    color.w = color.g - mean;\n"
+               "    float sum = (((((abs(left.x) + abs(left.y)) + abs(left.z)) + abs(left.w)) + (((abs(right.x) + abs(right.y)) + abs(right.z)) + abs(right.w))) + (((abs(upDown.x) + abs(upDown.y)) + abs(upDown.z)) + abs(upDown.w)));\n"
+               "    float std = 2.181818 / sum;\n"
+               "    vec2 aWY = weightY(pl.x, pl.y + 1.0, upDown.x, std);\n"
+               "    aWY += weightY(pl.x - 1.0, pl.y + 1.0, upDown.y, std);\n"
+               "    aWY += weightY(pl.x - 1.0, pl.y - 2.0, upDown.z, std);\n"
+               "    aWY += weightY(pl.x, pl.y - 2.0, upDown.w, std);\n"
+               "    aWY += weightY(pl.x + 1.0, pl.y - 1.0, left.x, std);\n"
+               "    aWY += weightY(pl.x, pl.y - 1.0, left.y, std);\n"
+               "    aWY += weightY(pl.x, pl.y, left.z, std);\n"
+               "    aWY += weightY(pl.x + 1.0, pl.y, left.w, std);\n"
+               "    aWY += weightY(pl.x - 1.0, pl.y - 1.0, right.x, std);\n"
+               "    aWY += weightY(pl.x - 2.0, pl.y - 1.0, right.y, std);\n"
+               "    aWY += weightY(pl.x - 2.0, pl.y, right.z, std);\n"
+               "    aWY += weightY(pl.x - 1.0, pl.y, right.w, std);\n"
+               "    float finalY = aWY.y / aWY.x;\n"
+               "    float maxY = max(max(left.y, left.z), max(right.x, right.w));\n"
+               "    float minY = min(min(left.y, left.z), min(right.x, right.w));\n"
+               "    finalY = clamp(pc.o.z * finalY, minY, maxY);\n"
+               "    float deltaY = clamp(finalY - color.w, -23.0 / 255.0, 23.0 / 255.0);\n"
+               "    color.rgb = clamp(color.rgb + deltaY, 0.0, 1.0);\n"
+               "  }\n"
+               "  o = vec4(color.rgb, 1.0);\n"
                "}\n";
     }
     if (!strcmp(name, "clear.frag.none")) {

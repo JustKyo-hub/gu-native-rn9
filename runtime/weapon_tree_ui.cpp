@@ -358,7 +358,7 @@ bool load(const WtSmithy &s) {
     for (int i = 0; i < n; i++)  // (the level of its parent that upgrades into it)
         for (const auto &k : g_tables.bases[i].kids)
             if (k.second < n && !cls.weapons[k.second].from_level) cls.weapons[k.second].from_level = k.first;
-    weapon_tree::View view = weapon_tree::Build(cls, s.base, owned, worn);
+    weapon_tree::View view = weapon_tree::Build(cls, s.base, owned, worn, config_live_weapon_tree_reveal() != 0);  // (v11, D4)
     if (view.nodes.empty()) return false;
     const bool same = g_shown && s.serial == g_serial;
     const int focus = g_state.focus;

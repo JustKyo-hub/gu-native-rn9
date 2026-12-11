@@ -159,6 +159,11 @@ void perf_hint_thread(int role);  // the calling thread is that one (after its f
                                   // its id against the role's; for PERF_SUBMIT also a store: the frames it submits in)
 void perf_hint_frame(void);       // a frame was presented (the presenting thread, once per frame)
 #endif
+#ifdef __ANDROID__
+// (v11) the high heat limit, a device with a fan (heat_limit.txt "high", the settings' Heat limit: config_heat_high): never
+// the efficient cores, the target a shorter share of the frame (the clocks raised sooner). Off as the app comes
+void perf_set_high_heat(int on);
+#endif
 
 #ifdef __cplusplus
 }

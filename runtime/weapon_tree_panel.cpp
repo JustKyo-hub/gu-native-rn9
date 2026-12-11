@@ -510,7 +510,7 @@ void DrawNode(ImDrawList* dl, const Metrics& m, const ImRect& r, const weapon_tr
         ElementMark(dl, ImVec2(tile.Max.x - mr * .9f, tile.Min.y + mr * .9f), mr * .8f, w.element, w.element_hidden);
     if (w.forge)  // (forged from scratch: the small hammer below right, as the games mark it)
         HammerMark(dl, ImVec2(tile.Max.x - mr * .85f, tile.Max.y - mr * .85f), mr * .75f, GLOW);
-    const ImU32 ink = smithy ? BRIGHT : (node.flags & weapon_tree::kPast) ? FAINT : INK;
+    const ImU32 ink = smithy ? BRIGHT : (node.flags & (weapon_tree::kPast | weapon_tree::kAhead)) ? FAINT : INK;
     NameText(dl, font, fs, ImVec2(x0, r.Min.y), r.GetHeight(), ink, Named(w, node.id, es), room);
 }
 

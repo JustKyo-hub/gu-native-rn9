@@ -28,7 +28,7 @@ static SDL_AtomicInt live_fps, live_fov, live_mouse, live_draw = {0x3f800000}, l
                      live_fxaa_mode, live_smooth, live_discord, live_discord_hunter, live_binds[BINDS][BIND_KEYS],
                      live_touch, live_touch_hud, live_touch_show[TB_COUNT], live_touch_combo[INI_COMBOS], live_touch_combo_pad[TOUCH_COMBOS], live_touch_cam, live_touch_opacity, live_lock_on = {1}, live_gyro_aim, live_gyro_sens, live_mouse_menus = {1},
                      live_touch_vibration = {1}, live_phone_rumble = {1}, live_show_stats, live_stats_size, live_pause_bg = {1}, live_pause_menu = {1},
-                     live_shadows = {1}, live_bloom = {1}, live_grass = {1}, live_near_leaves, live_effects = {1}, live_reverb = {1},
+                     live_shadows = {1}, live_bloom = {1}, live_dof = {1}, live_grass = {1}, live_near_leaves, live_tree_reveal, live_effects = {1}, live_reverb = {1},
                      live_online_notice, live_send_all_rewards, live_gather_all, live_touch_cam_smooth, live_camera_shake, live_stick_deadzone = {10}, live_frame_gen,
                      live_upscale_sharp, live_monsters_on_map, live_damage_numbers, live_number_size, live_number_colour,
                      live_number_style, live_monster_bars, live_ps1_filter, live_text_outline;
@@ -69,6 +69,7 @@ void config_hud_test(int shrink) { SDL_SetAtomicInt(&live_hud_shrink, shrink); }
 // draft while it is open (config_colour_preview)
 static SDL_SpinLock colour_lock;
 static ColourAdjust colour_saved, colour_draft;
+static int vignette_saved, vignette_draft;  // (v11: [Colour] Vignette, beside the filter: config_live_vignette)
 static int hdr_saved[2], hdr_draft[2];  // HDRBrightness, HDRHighlights
 static bool colour_previewing;
 static bool colour_testing;  // (config_colour_test)
@@ -82,6 +83,7 @@ static void publish_colour(const Config *c) {
     ColourAdjust a = colour_of(c);
     SDL_LockSpinlock(&colour_lock);
     colour_saved = a, hdr_saved[0] = c->hdr_brightness, hdr_saved[1] = c->hdr_highlights;
+    vignette_saved = c->vignette;
     SDL_UnlockSpinlock(&colour_lock);
 }
 void config_live_colour(ColourAdjust *out) {
@@ -110,7 +112,14 @@ void config_colour_preview(const Config *draft) {
     SDL_LockSpinlock(&colour_lock);
     colour_previewing = draft != NULL;
     if (draft) colour_draft = a, hdr_draft[0] = draft->hdr_brightness, hdr_draft[1] = draft->hdr_highlights;
+    if (draft) vignette_draft = draft->vignette;
     SDL_UnlockSpinlock(&colour_lock);
+}
+int config_live_vignette(void) {
+    SDL_LockSpinlock(&colour_lock);
+    const int v = colour_previewing ? vignette_draft : vignette_saved;
+    SDL_UnlockSpinlock(&colour_lock);
+    return v < 0 ? 0 : v > 100 ? 100 : v;
 }
 static SDL_SpinLock live_ldn_lock;  // [Multiplayer] Server / Key: read by the network threads (runtime/net/ldn.c)
 static char live_ldn_server[sizeof saved.ldn_server], live_ldn_key[sizeof saved.ldn_key];
@@ -157,11 +166,13 @@ static void publish_live(const Config *c, bool all) {
     if (all || c->pause_menu != saved.pause_menu) SDL_SetAtomicInt(&live_pause_menu, c->pause_menu);
     if (all || c->shadows != saved.shadows) SDL_SetAtomicInt(&live_shadows, c->shadows);
     if (all || c->bloom != saved.bloom) SDL_SetAtomicInt(&live_bloom, c->bloom);
+    if (all || c->dof != saved.dof) SDL_SetAtomicInt(&live_dof, c->dof);
     if (all || c->frame_gen != saved.frame_gen) SDL_SetAtomicInt(&live_frame_gen, c->frame_gen);
     if (all || c->upscale_sharp != saved.upscale_sharp) SDL_SetAtomicInt(&live_upscale_sharp, c->upscale_sharp);
     if (all || c->fsr1_sharpness != saved.fsr1_sharpness) set_float(&live_fsr1_sharp, c->fsr1_sharpness);
     if (all || c->grass != saved.grass) SDL_SetAtomicInt(&live_grass, c->grass);
     if (all || c->near_leaves != saved.near_leaves) SDL_SetAtomicInt(&live_near_leaves, c->near_leaves);
+    if (all || c->weapon_tree_reveal != saved.weapon_tree_reveal) SDL_SetAtomicInt(&live_tree_reveal, c->weapon_tree_reveal);
     if (all || c->flex_cancel != saved.flex_cancel) SDL_SetAtomicInt(&live_flex_cancel, c->flex_cancel);
     if (all || c->sharpen_cancel != saved.sharpen_cancel) SDL_SetAtomicInt(&live_sharpen_cancel, c->sharpen_cancel);
     if (all || c->rewards_no_limit != saved.rewards_no_limit) SDL_SetAtomicInt(&live_rewards_no_limit, c->rewards_no_limit);
@@ -300,11 +311,13 @@ int config_live_pause_background(void) { return SDL_GetAtomicInt(&live_pause_bg)
 int config_live_pause_menu(void) { return SDL_GetAtomicInt(&live_pause_menu); }
 int config_live_shadows(void) { return SDL_GetAtomicInt(&live_shadows); }
 int config_live_bloom(void) { return SDL_GetAtomicInt(&live_bloom); }
+int config_live_dof(void) { return SDL_GetAtomicInt(&live_dof); }
 int config_live_frame_gen(void) { return SDL_GetAtomicInt(&live_frame_gen); }
 int config_live_upscale_sharp(void) { return SDL_GetAtomicInt(&live_upscale_sharp); }
-void config_upscale_test(int sharp) { SDL_SetAtomicInt(&live_upscale_sharp, sharp >= 0 && sharp <= UPSCALE_FSR1 ? sharp : 0); }
+void config_upscale_test(int sharp) { SDL_SetAtomicInt(&live_upscale_sharp, sharp >= 0 && sharp <= UPSCALE_SGSR1 ? sharp : 0); }
 int config_live_grass(void) { return SDL_GetAtomicInt(&live_grass); }
 int config_live_near_leaves(void) { return SDL_GetAtomicInt(&live_near_leaves); }
+int config_live_weapon_tree_reveal(void) { return SDL_GetAtomicInt(&live_tree_reveal); }
 int config_live_effects(void) { return SDL_GetAtomicInt(&live_effects); }
 int config_live_reverb(void) { return SDL_GetAtomicInt(&live_reverb); }
 int config_live_send_all_rewards(void) { return SDL_GetAtomicInt(&live_send_all_rewards); }
@@ -334,6 +347,7 @@ int config_live_online_notice(void) { return SDL_GetAtomicInt(&live_online_notic
 void config_live_test(const Config *c) {
     SDL_SetAtomicInt(&live_shadows, c->shadows);
     SDL_SetAtomicInt(&live_bloom, c->bloom);
+    SDL_SetAtomicInt(&live_dof, c->dof);
     SDL_SetAtomicInt(&live_grass, c->grass);
     SDL_SetAtomicInt(&live_near_leaves, c->near_leaves);
     SDL_SetAtomicInt(&live_effects, c->effects);
@@ -362,7 +376,7 @@ bool config_confirm_exit(void) { return SDL_GetAtomicInt(&confirm_exit) != 0; }
 bool config_restart_required(const Config *c) {
     if (!runtime_ready) return false;
 #ifdef __ANDROID__  // (UpscaleFilter FSR1 without Low-end mode or FSR: the HUD's own picture, made at the start, config.c fsr1_hud)
-    if (!c->low_end && !c->fsr && (c->upscale_sharp == UPSCALE_FSR1) != (startup.upscale_sharp == UPSCALE_FSR1)) return true;
+    if (!c->low_end && !c->fsr && UPSCALE_REBUILDS(c->upscale_sharp) != UPSCALE_REBUILDS(startup.upscale_sharp)) return true;
 #endif
     if (c->hp.quests < 0 || c->hp.quests > HP_QUESTS_MAX) return true;
     for (int i = 0; i < g_nsettings; i++) {

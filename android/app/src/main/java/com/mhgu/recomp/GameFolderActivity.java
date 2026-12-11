@@ -100,6 +100,10 @@ public class GameFolderActivity extends Activity {
         es = "es".equals(Locale.getDefault().getLanguage());
         change = getIntent().getBooleanExtra(EXTRA_CHANGE, false);
         if (!change) AppHome.ensure(this);  // (a folder of the app's that another app made: given back, or the private one)
+        if (!change) {  // (v11: the save backed up when due, and the logs copied, into the visible folder: SaveBackup, PublicFolder)
+            android.util.Log.i("MHGU", "save backup: " + SaveBackup.run(this));
+            PublicFolder.copyLogs(this);
+        }
         boolean rejected = rejectedFile().exists();
         File ext = AppHome.external(this), chosen = saved(), own = new File(ext != null ? ext : home(), "data");
         if (!change) Notices.checkInBackground(this);
