@@ -1002,6 +1002,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(touch_camera);
     SAME(touch_cam_smooth);
     SAME(camera_shake);
+    SAME(stick_deadzone);
     SAME(touch_opacity);
     SAME(aspect_ratio);
     SAME(fov);
@@ -2919,6 +2920,14 @@ void rows_controls_55(std::vector<Row> &r) {
 }
 void reset_controls_55() { s.draft.camera_shake = config_defaults().camera_shake; }
 MENU_ENTRY("controls", 55, rows_controls_55, reset_controls_55);
+// (1.1, A4) a controller's sticks' dead zone, as the MHXX, MH4U and MH3U ports' row (pad.dead, Deadzone)
+void rows_controls_57(std::vector<Row> &r) {
+    number(r, "pad.dead", "Stick dead zone", &s.draft.stick_deadzone, 0, 30, 2, ini("Deadzone"));
+    r.back().value = fmt("%d%%", s.draft.stick_deadzone);
+    r.back().help = tr("How far a stick has to move before it counts. More if your controller's sticks drift; less to feel the smallest movement.");
+}
+void reset_controls_57() { s.draft.stick_deadzone = config_defaults().stick_deadzone; }
+MENU_ENTRY("controls", 57, rows_controls_57, reset_controls_57);
 void rows_controls_60(std::vector<Row> &r) {
 #ifdef __ANDROID__
     add_bool(r, "lock.on", "Lock-on", &s.draft.lock_on, ini("LockOn"));  // (the MH4U port's name)
@@ -4559,22 +4568,22 @@ const char *const TB_TITLES[TB_COUNT] = {"Attacks (A / X)", "Evade (B)", "Guard 
                                          "Menu pad", "Run with the stick", "Keep guarding while sliding", "Lock-on button", "Floating stick",
                                          "L and R in menus", "D-pad in menus", "Hunter Arts with a controller",
                                          "Long press hides the controls", "Slide between buttons: both pressed",
-                                         "Camera on the right half only", "Map button", "Weapon tree button"};
+                                         "Camera on the right half only", "Map button", "Weapon tree button", "Hunter Arts buttons", "Auto-run button"};
 const char *const TB_KEYS[TB_COUNT] = {"ShowAttacks", "ShowDodge", "ShowGuard", "ShowSheathe", "ShowPlus", "ShowMinus", "ShowDpad",
                                        "ShowL", "ShowZL", "ShowZR", "ShowL3", "ShowR3", "ShowStick", "ShowRanged", "ShowFire",
                                        "ShowSecond", "ShowAim", "ShowRangedSpecial", "ShowAmmo", "ShowItemArrows", "ShowMenuZL",
                                        "ShowMenuZR", "ShowMenuPad", "StickRun", "GuardSlide", "ShowLockOn", "FloatingStick",
                                        "ShowMenuLR", "DpadInMenus", "ArtsWithController", "HoldToHide", "SlideBoth",
-                                       "CameraRightHalf", "ShowMapButton", "ShowWeaponTree"};
+                                       "CameraRightHalf", "ShowMapButton", "ShowWeaponTree", "ShowArtButtons", "AutoRunButton"};
 // (their rows' order: each way of a button by it - keeping the guard by Guard, the run and the floating stick by the stick,
 // the D-pad in menus by the D-pad -, the menu pad before the tabs that go with it; the Hunter Arts' taps with a controller
 // last, a controller's way. The floating stick and the Arts' taps have rows of their own elsewhere: tb_elsewhere)
 const int TB_ORDER[TB_COUNT] = {TB_ATTACKS, TB_DODGE, TB_GUARD, TB_GUARD_SLIDE, TB_SLIDE_BOTH, TB_SHEATHE, TB_PLUS, TB_MINUS, TB_DPAD,
                                 TB_DPAD_MENUS, TB_L, TB_ZL, TB_LOCKON, TB_MAP_BUTTON, TB_WEAPON_TREE, TB_ZR, TB_L3, TB_R3, TB_STICK,
-                                TB_FLOAT_STICK, TB_STICK_RUN,
+                                TB_FLOAT_STICK, TB_STICK_RUN, TB_RUN_BUTTON,
                                 TB_RANGED, TB_FIRE, TB_SECOND, TB_AIM, TB_RSPECIAL, TB_AMMO, TB_ITEM_ARROWS, TB_MENU_PAD, TB_MENU_LR,
-                                TB_MENU_ZL, TB_MENU_ZR, TB_ARTS_PAD, TB_HOLD_HIDE, TB_CAM_RIGHT};
-static_assert(TB_COUNT == 35, "TB_ORDER: a place for each of the touch settings");
+                                TB_MENU_ZL, TB_MENU_ZR, TB_ART_BUTTONS, TB_ARTS_PAD, TB_HOLD_HIDE, TB_CAM_RIGHT};
+static_assert(TB_COUNT == 37, "TB_ORDER: a place for each of the touch settings");
 int s_combo;  // the combined button being edited
 // (S2) Combined button k in the lists: the first six always, then each one used (its buttons, its controller button or
 // key) and the one after the last used, up to TOUCH_COMBOS: the rest start empty and out of the way
@@ -4663,6 +4672,12 @@ void touch_button_rows(std::vector<Row> &r) {
 int s_profile = 1;        // the slot View::ProfileSlot shows
 std::string s_prof_arm;   // the row tapped once that a second tap confirms ("" none)
 std::string s_prof_said;  // what the last action did (a note under the rows)
+// (1.1, A10) a slot's title: "Profile 3", or with the name the player gave it, "Profile 3: Bow"
+std::string profile_title(int n) {
+    char name[64];
+    touch_profile_name(n, name, sizeof name);
+    return name[0] ? fmt("Profile %d: %s", n, name) : fmt("Profile %d", n);
+}
 std::string profile_what(int n) {
     int kind = touch_profile_kind(n);
     std::string t = tr(kind < 0 ? "Empty" : kind == 1 ? "Emulator style" : "Ours");
@@ -4675,6 +4690,8 @@ std::string profile_what(int n) {
 void button_images_row(std::vector<Row> &r) {
     action(r, "touch.images", tr("Button images"), []() { ui_request_pictures(); });
     r.back().help = tr("Copy pictures of your own (PNG, JPG or WebP) to put on the touch controls, then pick one in the layout editor with Picture: it is drawn instead of the control, as it is (its transparent parts stay clear), and darker while pressed. What you add is your own responsibility.");
+    r.back().help += "\n\n";
+    r.back().help += tr("Sets to share: a picture named after a button goes on it by itself when you add it, and the Add pictures screen adds a whole folder at once. The name is the button's, as the editor's Picture window says: attack.png, dodge.png, guard.png, sheathe.png, stick.png, stick_knob.png, menupad.png, ml.png, combo1.png... With a weapon in front, it shows only with that weapon in hand: gs, ls, sns, db, hammer, hh, lance, gl, sa, cb, ig, lbg, hbg, bow, prowler (bow-fire.png, gs-attack.png). Export a profile to share it with its pictures.");
 }
 void control_profile_row(std::vector<Row> &r) {
     action(r, "touch.profiles", tr("Control profiles"), []() {
@@ -4682,12 +4699,14 @@ void control_profile_row(std::vector<Row> &r) {
         push(View::Profiles, "pf.1");
     });
     int n = touch_profile_active(), kind = touch_profile_kind(n);
-    r.back().value = fmt(kind == 1 ? "Profile %d: emulator style" : "Profile %d: ours", n);
+    char name[64];
+    touch_profile_name(n, name, sizeof name);  // (1.1, A10: a named one by its name)
+    r.back().value = name[0] ? fmt("Profile %d: %s", n, name) : fmt(kind == 1 ? "Profile %d: emulator style" : "Profile %d: ours", n);
     r.back().help = tr("Ten slots, each a whole layout of the touch controls and the HUD: the port's own or an emulator-style one. Use one, save the one you play with in another, or edit it. A design by tabarong.");
 }
 void profile_rows(std::vector<Row> &r) {
     for (int n = 1; n <= 10; n++) {
-        action(r, "pf." + std::to_string(n), fmt("Profile %d", n), [n]() {
+        action(r, "pf." + std::to_string(n), profile_title(n), [n]() {
             s_profile = n, s_prof_arm.clear(), s_prof_said.clear();
             push(View::ProfileSlot, "ps.use");
         });
@@ -4703,6 +4722,23 @@ void profile_slot_rows(std::vector<Row> &r) {
     int n = s_profile, active = touch_profile_active(), kind = touch_profile_kind(n);
     bool used = kind >= 0, in_use = n == active;
     note(r, "ps.what", profile_what(n));
+    {  // (1.1, A10) its name: the keyboard, the name written into its file at once
+        char name[64];
+        touch_profile_name(n, name, sizeof name);
+        std::string now = name;
+        action(r, "ps.name", tr("Name"), [n, now]() {
+            keyboard(tr("Profile name"), now, 31, [n](const std::string &typed, std::string &error) {
+                if (touch_profile_set_name(n, typed.c_str())) {
+                    s_prof_said = tr("Named");
+                    return true;
+                }
+                error = tr("It couldn't be done. Is the save folder there?");
+                return false;
+            });
+        }, used);
+        r.back().value = now.empty() ? std::string(tr("No name")) : now;
+        r.back().help = tr("A name of your own for this profile, shown in the list (Bow, Lance, Emulator...).");
+    }
     // (an action that replaces or empties a slot: a first tap arms it, its title says to tap again)
     auto armed = [&r](const char *id, const char *title, const char *again, bool ask, std::function<bool()> fn,
                       const char *done) {
@@ -5138,6 +5174,10 @@ struct PhoneHelp {
     const char *key, *en, *es;
 };
 const PhoneHelp PHONE_HELP[] = {
+    {"AutoRunButton", "With Run with the stick on: its small circle with a padlock shown as a button of its own whenever you can run, above the stick or where you put it in Customize controls and HUD. A tap and the hunter runs forward by itself, steered with the camera; another tap, the stick, drawing the weapon or a menu end it.",
+     "Con Correr con la palanca activado: su circulito con candado se ve como un botón propio siempre que puedas correr, arriba de la palanca o donde lo pongas en Personalizar controles y HUD. Un toque y el cazador corre solo hacia adelante, guiado con la cámara; otro toque, la palanca, desenvainar o un menú lo terminan."},
+    {"ShowArtButtons", "Buttons of their own for your Hunter Arts in a quest (1, 2, 3, as many as you have): a tap performs that art as a tap on its row of the HUD's panel does, with the controls of your Control Type. Move them or make them bigger in Customize controls and HUD; the panel still shows how full each one is.",
+     "Botones propios para tus Artes de caza en una misión (1, 2, 3, tantos como tengas): un toque hace esa arte como un toque en su fila del panel del HUD, con los controles de tu Tipo de control. Muévelos o agrándalos en Personalizar controles y HUD; el panel sigue mostrando cuánto está cargada cada una."},
     {"ShowWeaponTree", "The port's own button, in the Smithy while it shows a weapon (Forge, Upgrade): a tap opens that weapon's tree, with what you have and wear, the weapons before it and the next ones as ?. The right stick's click opens it too; off, the click is the game's (and a mod's). Move it or make it bigger with Customize controls and HUD.",
      "Un botón propio del port, en la herrería mientras muestra un arma (Forjar, Mejorar): un toque abre el árbol de esa arma, con las que tienes y la equipada, las anteriores y las siguientes como ?. El clic de la palanca derecha también lo abre; apagado, el clic queda para el juego (y sus mods). Muévelo o agrándalo con Personalizar controles y HUD."},  // (1.0.2)
     {"RenderScale", "The size of the 3D picture against the screen's. Lower runs faster and looks softer.",

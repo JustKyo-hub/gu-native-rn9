@@ -113,8 +113,31 @@ bool weapon_gyro_aiming(uint32_t h, uint64_t now_ns) {
     else if (!in_012) in_012 = now_ns;
     if (mode && now_ns - in_012 >= 150000000ull) aim_ns = now_ns;
     if (!shot) drawing = false;
-    else if (now_ns - aim_ns < 1500000000ull) drawing = true;  // (from the aiming mode: kept while it goes on)
+    else drawing = true;  // (1.1, A5: any draw, from the aiming mode or not, walked or standing: kept while it goes on)
     return (mode && now_ns - in_012 >= 150000000ull) || drawing || (mode && now_ns - aim_ns < 1500000000ull);
+}
+
+// (1.1) The weapon class of a hunter, the game's weapon number (0 the great sword, 1 sword and shield, 2 hammer, 3 lance,
+// 4 heavy bowgun, 6 light bowgun, 7 long sword, 8 switch axe, 9 gunlance, 10 bow, 11 dual blades, 12 hunting horn, 13
+// insect glaive, 14 charge blade, 15 a Prowler; no 5), -1 not known: its vtable's place among the sixteen that have
+// FN_DRAWN in slot 94 (the base class first, then uPlayerQuest00 .. 15 in that order), found once in main's data and
+// checked against the four this file knows (the touch buttons' pictures for a weapon: runtime/touch.cpp)
+int weapon_class(uint32_t h) {
+    static uint32_t vts[16];
+    static int n = -1;
+    if (n < 0) {
+        n = 0;
+        for (uint32_t a = 0x19491bcu; a <= VT_PROWLER && n < 16; a += 4)
+            if (LD32(a + 4 * VT_DRAWN) == FN_DRAWN) vts[n++] = a;
+        if (n != 16 || vts[5] != VT_HEAVY || vts[6] != VT_LIGHT || vts[10] != VT_BOW || vts[15] != VT_PROWLER) {
+            LOG("[weapon] the weapon classes' vtables not as known (%d found): no weapon class\n", n);
+            n = 0;
+        }
+    }
+    uint32_t vt = h ? LD32(h) : 0;
+    for (int i = 1; i < n; i++)
+        if (vts[i] == vt) return i <= 5 ? i - 1 : i;
+    return -1;
 }
 
 // the local player is a Prowler (a Palico played): its item bar holds Support Moves, chosen with L + Y / A

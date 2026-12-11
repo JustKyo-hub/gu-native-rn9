@@ -762,6 +762,10 @@ static void SDLCALL pictures_picked(void *ud, const char *const *list, int filte
     if (!plat_path_to_utf8(native, dir, sizeof dir)) snprintf(dir, sizeof dir, "%s", native);
     SDL_CreateDirectory(dir);
     int files = 0;
+    // (1.1, A9) what was copied, listed in the folder's .batch: a picture named after a button goes on it by itself
+    // (runtime/touch.cpp pictures_batch_poll)
+    snprintf(to, sizeof to, "%s/.batch", dir);
+    SDL_IOStream *batch = SDL_IOFromFile(to, "ab");
     for (int i = 0; list[i]; i++) {
         safe_name(base_name(list[i]), name, 44);
         snprintf(to, sizeof to, "%s/%s", dir, name);
@@ -769,8 +773,10 @@ static void SDLCALL pictures_picked(void *ud, const char *const *list, int filte
             notice("Add pictures", SDL_GetError());
             continue;
         }
+        if (batch) SDL_IOprintf(batch, "%s\n", name);
         files++;
     }
+    if (batch) SDL_CloseIO(batch);
     LOG("[pc] %d pictures copied into %s\n", files, dir);
 }
 void pc_import_pictures(void) {

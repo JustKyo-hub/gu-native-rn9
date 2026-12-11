@@ -115,6 +115,13 @@ bool touch_profile_use(int n);
 bool touch_profile_store(int n);
 bool touch_profile_new(int n, int kind);
 bool touch_profile_clear(int n);
+// (1.1, A10) A profile's name, the player's: "" none; and named so at once, its file written (false: an editor open, an
+// empty slot, the file not written)
+void touch_profile_name(int n, char *out, size_t size);
+bool touch_profile_set_name(int n, const char *name);
+// (1.1, A2) the aim's pitch turned by deg (a gun's or a bow's own aim: hle/mousecam.c aim_pitch takes it each update), for
+// the drag's and the gyro's up and down while it aims (host_input.c mouse_update)
+void touch_aim_pitch_add(float deg);
 // (1.0.2, S2) The combined buttons of the layout profile in use (k: 0 to TOUCH_COMBOS - 1): the game's buttons each presses
 // (any thread; config_combo_mask's bits), as text ("A+X", "" none), and changed at once, the layout in use and its
 // profile's file written (false: an editor open, or the profile's file not written: the save folder not reached)

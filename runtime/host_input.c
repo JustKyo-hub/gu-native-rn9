@@ -679,6 +679,15 @@ static void control_poll(void) {
                 continue;
             }
 #endif
+            if (!strcmp(cmd, "profilename")) {  // profilename <slot> <text>: as the settings' profile Name (tests: 1.1, A10)
+                const char *t = strstr(line, arg) + strlen(arg);
+                while (*t == ' ') t++;
+                char shown[64];
+                bool ok = touch_profile_set_name(atoi(arg), t);
+                touch_profile_name(atoi(arg), shown, sizeof shown);
+                LOG("[control] profilename %s: %s (\"%s\")\n", arg, ok ? "named" : "it couldn't be", shown);
+                continue;
+            }
             if (!strcmp(cmd, "profileuse")) {  // profileuse <slot>: as the settings' Use on that profile (tests: S2, S3)
                 LOG("[control] profileuse %s: %s\n", arg, touch_profile_use(atoi(arg)) ? "in use" : "it couldn't be");
                 continue;
@@ -1451,6 +1460,15 @@ static void mouse_update(int *rx, int *ry) {
         mouse_dx = mouse_dy = vx = vy = 0;
         return;
     }
+    // (1.1, A2) A gun's own aim (hle/weapon.c weapon_aiming): the game reads the stick's up and down there apart from its
+    // across, each past a dead zone of its own, so a drag (or the gyro, or the mouse) moved the reticle in four directions
+    // only, and a slow one up or down not at all. Up and down turn the aim's pitch itself instead, at the hunt camera's
+    // rate (GYRO_COUNT_DEG a count, as the touch aim's slide: hle/mousecam.c aim_pitch), the stick only across: the
+    // reticle goes any way the finger does
+    if (mouse_dy != 0 && weapon_aiming(weapon_hunter())) {
+        touch_aim_pitch_add(-mouse_dy * GYRO_COUNT_DEG);
+        mouse_dy = 0, vy = 0;
+    }
     if (dt > 0.0f) {
         float a = 1.0f - expf(-dt / MOUSE_SMOOTH_S);
         vx += (mouse_dx / dt - vx) * a, vy += (mouse_dy / dt - vy) * a;
@@ -1785,11 +1803,19 @@ void host_input_update(void) {
             pad_plain |= B(BTN_ZR);
             if (!(taken & TAKEN_ZR)) b |= B(BTN_ZR);
         }
-        // sticks: SDL's y is down; a small dead zone against drift
+        // sticks: SDL's y is down; a dead zone against drift ([Controls] Deadzone, 1.1: round, as the MHXX, MH4U and MH3U
+        // ports' app_native/controls.cpp; up to 1.0.2.7 a fixed 9 % per axis). The game has a round dead zone of its own,
+        // about 39 % (MOUSE_DEADZONE: a 36 % tilt walked nobody on the PC, 2026-12-11), so past this one the tilt starts
+        // there and goes on to full: the stick counts from the setting's edge, not from the game's
         int ax[4] = {SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY),
                      SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX), -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY)};
-        for (int i = 0; i < 4; i++)
-            if (ax[i] > -3000 && ax[i] < 3000) ax[i] = 0;
+        float dz = config_live_stick_deadzone() / 100.0f;
+        for (int i = 0; i < 4; i += 2) {
+            float x = ax[i] / 32767.0f, y = ax[i + 1] / 32767.0f, m = sqrtf(x * x + y * y);
+            float k = m <= dz || m <= 0.0f ? 0.0f
+                    : (MOUSE_DEADZONE + (1.0f - MOUSE_DEADZONE) * fminf(1.0f, (m - dz) / fmaxf(.01f, 1.0f - dz))) / m;
+            ax[i] = (int)lrintf(x * k * 32767.0f), ax[i + 1] = (int)lrintf(y * k * 32767.0f);
+        }
         lx += ax[0], ly += ax[1], rx += ax[2], ry += ax[3];
         static const char *dbg;  // (MHGU_PAD_DEBUG=1) every raw SDL controller change: finds a button that presses itself
         if (!dbg) dbg = getenv("MHGU_PAD_DEBUG") ? "1" : "";

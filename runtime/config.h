@@ -53,7 +53,9 @@ enum {
 enum { TB_ATTACKS, TB_DODGE, TB_GUARD, TB_SHEATHE, TB_PLUS, TB_MINUS, TB_DPAD, TB_L, TB_ZL, TB_ZR, TB_L3, TB_R3, TB_STICK,
        TB_RANGED, TB_FIRE, TB_SECOND, TB_AIM, TB_RSPECIAL, TB_AMMO, TB_ITEM_ARROWS, TB_MENU_ZL, TB_MENU_ZR, TB_MENU_PAD,
        TB_STICK_RUN, TB_GUARD_SLIDE, TB_LOCKON, TB_FLOAT_STICK, TB_MENU_LR, TB_DPAD_MENUS, TB_ARTS_PAD, TB_HOLD_HIDE,
-       TB_SLIDE_BOTH, TB_CAM_RIGHT, TB_MAP_BUTTON, TB_WEAPON_TREE, TB_COUNT };
+       TB_SLIDE_BOTH, TB_CAM_RIGHT, TB_MAP_BUTTON, TB_WEAPON_TREE, TB_ART_BUTTONS, TB_RUN_BUTTON, TB_COUNT };
+// (1.1, A15) AutoRunButton: the sprint lock's circle shown as a button of its own (runtime/touch.cpp), off by default
+// (1.1, A13) ShowArtButtons: the Hunter Arts' own buttons (runtime/touch.cpp C_ART1..3), off by default
 // (1.0.2) ShowMapButton: the port's button that shows and hides the minimap (runtime/touch.cpp C_MAPTOG), on by default
 // (the item bar's arrows on by default, as in the MH4U port; the Lock-on button too; the floating stick off; the menu
 // pad's L and R and the Hunter Arts' taps with a controller as up to 0.1.9.3, the D-pad in menus off: the menu pad takes
@@ -205,6 +207,7 @@ typedef struct {
     int touch_cam_smooth;     // [Touch] CameraSmoothing (1.0.1, gu-native #244): a drag's turn of the camera spread over a
                               // moment, 0 (off, as before) to 100 (runtime/touch.cpp cam_smooth)
     int camera_shake;         // [Controls] CameraShake (1.0.1, #244): the hunt camera shakes while the game rumbles, 0 (off)
+    int stick_deadzone;       // [Controls] Deadzone (1.1): a controller's sticks' dead zone, 0..30 %, round, scaled from it
                               // to 100 (runtime/hle/mousecam.c shake)
     // The colour filter and the HDR output (runtime/colour_filter.h; the menu's Graphics & Audio > Colour). Each one's
     // default is 0 (neutral, off), so none needs a value in CONFIG_DEFAULT_VALUES either
@@ -445,6 +448,7 @@ int config_live_touch_combo_pad(int index);    // PADB_*
 float config_live_touch_camera(void);
 int config_live_touch_cam_smooth(void);  // [Touch] CameraSmoothing (0..100)
 int config_live_camera_shake(void);      // [Controls] CameraShake (0..100)
+int config_live_stick_deadzone(void);    // [Controls] Deadzone (0..30 %)
 float config_live_touch_opacity(void);
 int config_live_touch_vibration(void);  // [Touch] Vibration
 int config_live_phone_rumble(void);     // [Controls] PhoneRumble
