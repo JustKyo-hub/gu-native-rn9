@@ -25,6 +25,11 @@
 #define INFO_ID       0x1b6u      // u16: network id (0xffff none; small monsters 10000+)
 #define PL_AREA       0x1054u     // player: current area (zone) number, u8 0..12 (setter: uPlayer vtable +0xa4)
 #define EN_AREA       0x1054u     // enemy: the zone it is in (u8, as a player's)
+// (1.1) the player's move flags: bit 16 set as it walks out of its zone, seconds before the zone byte changes and the
+// game lets the old zone's small monsters go (PC, quest 101, MHGU_MOVE_TRACE: set about 3 s ahead, off once in the new
+// zone), as MHXX's +0x23a8 (xx-native, xx_online.cpp) and MH4U's +0x23c: the sync is cut then, not at the byte
+#define PL_MOVE_FLAGS 0x2748u
+#define MOVE_LEAVING  0x10000u
 #define F_MASTER      0x8u
 #define F_LOCAL       0x80u
 #define ZAKO_FIRST    10000u
@@ -154,8 +159,37 @@ static void sync_off(const char *why) {
 // From the game's input polling (each frame, on the game's thread): who is master here, and the flags that follow:
 // only on the small monsters of this player's zone, only while another player is there; a change of this player's
 // zone gives the marked ones their own bits back at once (the claims still wait for STABLE_NS).
+// (research, MHGU_MOVE_TRACE=1: with or without a network) the local player's words whose only change is bit 16, by
+// frame, with its zone byte and the small monsters in sEnemy's slots: which goes first as it walks out of a zone
+static void move_trace(void) {
+    static uint32_t prev[0xc00];
+    static int prev_area = -2, prev_small = -1;
+    static uint64_t frame;
+    uint32_t sen = LD32(G_SENEMY), spl = LD32(G_SPLAYER), mem = LD32(G_MEMBER);
+    frame++;
+    if (!sane(spl) || !sane(mem)) return;
+    int me = (int)LD32(mem + 0x30);
+    if (me < 0 || me > 3) return;
+    uint32_t pl = LD32(spl + 0x1c + 4u * (uint32_t)me);
+    if (!sane(pl)) return;
+    int area = (int)LD8(pl + PL_AREA), small = 0;
+    for (int k = 0; sane(sen) && k < 10; k++) {
+        uint32_t info;
+        small += is_zako(LD32(sen + 0x1c + 4u * (uint32_t)k), &info);
+    }
+    if (area != prev_area) LOG("[emsync] move trace: t%llu zone byte %d -> %d\n", (unsigned long long)frame, prev_area, area), prev_area = area;
+    if (small != prev_small) LOG("[emsync] move trace: t%llu small monsters in the slots %d -> %d\n", (unsigned long long)frame, prev_small, small), prev_small = small;
+    for (uint32_t k = 0; k < 0xc00; k++) {
+        uint32_t v = LD32(pl + 4 * k);
+        if ((v ^ prev[k]) == 0x10000u)
+            LOG("[emsync] move trace: t%llu player +0x%x bit 16 %u (%08x, zone byte %d)\n", (unsigned long long)frame, 4 * k, (v >> 16) & 1, v, area);
+        prev[k] = v;
+    }
+}
+
 void emsync_tick(void) {
     static uint64_t last, last_sent;
+    if (ENV("MHGU_MOVE_TRACE")) move_trace();
     static int sent_area = -2, sent_claim = -1;
     uint64_t now = plat_now_ns();
     if (now - last < 33000000ull) return;
@@ -196,7 +230,10 @@ void emsync_tick(void) {
         sent_area = area, sent_claim = g_claiming, last_sent = now;
     }
     g_area = area, g_shared = here > 1, g_master = g_claiming;
-    bool settled = in_zone && g_sa[me].raw == area;  // (this player's zone as read now: a change cuts the sync at once)
+    uint32_t my = LD32(spl + 0x1c + 4u * (uint32_t)me);
+    bool leaving = sane(my) && (LD32(my + PL_MOVE_FLAGS) & MOVE_LEAVING) != 0;
+    // (this player's zone as read now, and not on its way out: either cuts the sync at once)
+    bool settled = in_zone && g_sa[me].raw == area && !leaving;
     int state = !settled || !g_shared ? 0 : g_master ? 1 : master_slot >= 0 ? 2 : 0;
     g_state = state, g_master_slot = state == 2 ? master_slot : -1;
     if (state != was || ENV("MHGU_LOG_EMSYNC")) {
@@ -210,7 +247,7 @@ void emsync_tick(void) {
             int n = unmark_all(sen, -1);
             if (ENV("MHGU_LOG_EMSYNC"))
                 LOG("[emsync] %d small monster(s) given their own marks back (%s)\n", n,
-                    !settled ? "this player's zone changing" : "alone in the zone");
+                    leaving ? "this player on its way out of the zone" : !settled ? "this player's zone changing" : "alone in the zone");
         }
         return;
     }
