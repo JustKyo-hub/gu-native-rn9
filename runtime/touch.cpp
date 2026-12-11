@@ -3733,6 +3733,15 @@ extern "C" void touch_input(bool pad_connected, bool typing, uint64_t *buttons, 
     // still lets it go (a draw attack: with R held the same one, 0010:033)
     int drawn = s.drawn;
     static int drawn_was = -2;
+    // (1.1) No run's R begins in a move of the weapon's own (0010:xxx): the Valor Sheathe's stance counts as sheathed, and a
+    // thumb past the rim there pressed R, a Valor slash instead of a run (gu-native #328). A run going on keeps it (R + X + A)
+    const bool own_move = !ran && hunter && weapon_moving(hunter);
+    static bool own_move_said;
+    if (dbg && own_move != own_move_said && stick_run && drawn != 1) {
+        unsigned act = weapon_action(hunter);
+        if (own_move) rt_logf("[touch] run: no R in a move of the weapon's own (action %04x:%03u)\n", act >> 16, act & 0xffff);
+        own_move_said = own_move;
+    }
     if (drawn != drawn_was) {
         if (dbg) rt_logf("[touch] weapon %s\n", drawn == 1 ? "out" : drawn == 0 ? "sheathed" : "(not known)");
         drawn_was = drawn;
@@ -3741,7 +3750,7 @@ extern "C" void touch_input(bool pad_connected, bool typing, uint64_t *buttons, 
         float r = DEFS[C_STICK].r * s.layout.scale[C_STICK] * s.h, d = hypotf(s.fx - s.bx, s.fy - s.by);
         // (the rim, as before: well past it, so that a thumb at the edge in a fight still walks; r is the stick's size
         // in the layout: a bigger stick, farther)
-        s.rim = stick_run && moving && drawn != 1 && !s.menu && d > r * (s.rim ? RUN_OFF : RUN_ON);
+        s.rim = stick_run && moving && drawn != 1 && !s.menu && !own_move && d > r * (s.rim ? RUN_OFF : RUN_ON);
         // (the thumb on the circle, armed: lit, and lifted there it locks, as the finger lifts; slid off it, nothing)
         bool in_lock = on_lock_circle(s, s.fx, s.fy);
         if (!s.run_can && in_lock) s.run_armed = false;  // (there while it couldn't lock - the weapon out as it was
@@ -3755,7 +3764,7 @@ extern "C" void touch_input(bool pad_connected, bool typing, uint64_t *buttons, 
     bool run_held = false;  // (the Run button)
     for (const Finger &f : s.f) run_held |= f.kind == F_BUTTON && !f.done && f.ctl == C_RUN;
     run_held |= (s.latched >> C_RUN & 1) != 0;  // (held by a tap)
-    bool want = s.run_lock || s.rim || (run_held && !stick_run && drawn != 1 && !s.menu);
+    bool want = s.run_lock || s.rim || (run_held && !stick_run && drawn != 1 && !s.menu && !own_move);
     const uint64_t XA = B(BTN_X) | B(BTN_A);
     bool keep = ran && now - s.run_t0 >= RUN_X_WAIT && (*buttons & XA) == XA;
     if ((*buttons & B(BTN_X)) && !keep) s.run_x_until = now + RUN_X_WAIT;
