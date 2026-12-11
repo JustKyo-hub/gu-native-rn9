@@ -1570,7 +1570,11 @@ void forge_init(void) {
         if (d) closedir(d);
     }
     str_savedata = gstring("savedata");
-    uint32_t at = PLUGIN_BASE;
+    uint32_t at = PLUGIN_BASE, first_used = 0, first_end = PLUGIN_END;
+    bool second = false;  // (1.1: the first region full - the next plugins in PLUGIN2_BASE..PLUGIN2_END, rt.h)
+    const char *first_kib = getenv("MHGU_FORGE_FIRST_KIB");  // ((debug) the first region smaller: the second one's test)
+    if (first_kib && atoi(first_kib) > 0 && (uint32_t)atoi(first_kib) < (PLUGIN_END - PLUGIN_BASE) >> 10)
+        first_end = PLUGIN_BASE + ((uint32_t)atoi(first_kib) << 10);
     for (int i = 0; i < nf; i++) {
         size_t len;
         uint8_t *data = read_all(found[i], &len);
@@ -1578,12 +1582,18 @@ void forge_init(void) {
         uint32_t bss = 0;
         if (data && len >= 0x3C) memcpy(&bss, data + 0x38, 4);
         // (the image, its bss and the 64 KiB alignment of the next one; the trampolines and stubs have their own regions)
-        bool room = data && (uint64_t)at + len + bss + 0x10000 <= PLUGIN_END;
+        const uint64_t need = (uint64_t)len + bss + 0x10000;
+        if (data && !second && at + need > first_end) {
+            second = true, first_used = at - PLUGIN_BASE, at = PLUGIN2_BASE;
+            LOG("[forge] the plugin region's %u KiB are full: %s and the next ones go in the second one (%u KiB)\n",
+                (first_end - PLUGIN_BASE) >> 10, name, (PLUGIN2_END - PLUGIN2_BASE) >> 10);
+        }
+        bool room = data && at + need <= (second ? PLUGIN2_END : first_end);
         Module *m = room ? loader_load_nro(name, data, len, at) : NULL;
         free(data);
         if (!m) {
             if (!data) flog(3, "Failed to read plugin file app:/nativeNX/plugins/%s (%s)", name, found[i]);
-            else if (!room) flog(3, "%s: skipped, no room left in the plugin memory region (%s)", name, found[i]);
+            else if (!room) flog(3, "%s: skipped, no room left in the plugin memory regions (%s)", name, found[i]);
             else flog(3, "Failed to load plugin app:/nativeNX/plugins/%s: not a plugin this port can load (%s)", name, found[i]);
             continue;
         }
@@ -1607,6 +1617,10 @@ void forge_init(void) {
         LOG("[forge] plugin %s (%s)\n", name, found[i]);
         at = (at + m->size + 0xFFFF) & ~0xFFFFu;
     }
+    if (nplugins)  // (1.1: what they take of their regions - each its image, its bss, 64 KiB aligned)
+        LOG("[forge] %d plugin(s) in %u KiB of the plugin region's %u KiB, %u KiB of the second's %u KiB\n", nplugins,
+            (second ? first_used : at - PLUGIN_BASE) >> 10, (PLUGIN_END - PLUGIN_BASE) >> 10, second ? (at - PLUGIN2_BASE) >> 10 : 0,
+            (PLUGIN2_END - PLUGIN2_BASE) >> 10);
     // Host settings need the overlay even when no Forge mods are installed.
     fnhook_set(text_addr(OFF_UPDATE), hle_register("forge:update", frame_update));
     overlay_start(layers, nl);

@@ -103,6 +103,11 @@ uint32_t hle_alloc(uint32_t size) {
     uint32_t a = hle_next;
     hle_next += (size + 63) & ~63u;
     if (hle_next > HLE_HEAP + HLE_HEAP_SIZE) FATAL("HLE heap exhausted\n");
+    static uint32_t said;  // (1.1: its use in the log at every 4 MiB - Forge plugins' ImGui copies live here too)
+    if ((hle_next - HLE_HEAP) >> 22 > said) {
+        said = (hle_next - HLE_HEAP) >> 22;
+        LOG("[hle] the HLE heap: %u MiB used of %u\n", (hle_next - HLE_HEAP) >> 20, HLE_HEAP_SIZE >> 20);
+    }
     pthread_mutex_unlock(&m);
     plat_commit(GUEST_BASE + a, size);
     memset(G2H(a), 0, size);

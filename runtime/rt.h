@@ -40,6 +40,10 @@
 #define ALIAS_SIZE    0x28000000u
 #define STACK_BASE    0xD0000000u   // stack region (main thread stack, mapped thread stacks)
 #define STACK_SIZE    0x20000000u
+// (1.1) Forge plugins that no longer fit PLUGIN_BASE..PLUGIN_END (a moveset plugin takes about 3 MiB): 64 MiB more, above
+// the stacks, where nothing else is; the game never looks there (runtime/forge.c)
+#define PLUGIN2_BASE  0xF0000000u
+#define PLUGIN2_END   0xF4000000u
 #define GUEST_SPACE   0x100000000ull
 
 // ---- loader.c
