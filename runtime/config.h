@@ -208,8 +208,10 @@ typedef struct {
     int touch_cam_smooth;     // [Touch] CameraSmoothing (1.0.1, gu-native #244): a drag's turn of the camera spread over a
                               // moment, 0 (off, as before) to 100 (runtime/touch.cpp cam_smooth)
     int camera_shake;         // [Controls] CameraShake (1.0.1, #244): the hunt camera shakes while the game rumbles, 0 (off)
-    int stick_deadzone;       // [Controls] Deadzone (1.1): a controller's sticks' dead zone, 0..30 %, round, scaled from it
                               // to 100 (runtime/hle/mousecam.c shake)
+    int stick_deadzone;       // [Controls] Deadzone (1.1): a controller's sticks' dead zone, 0..30 %, round, scaled from it
+                              // (host_input.c); 10 by default, by its name in CONFIG_DEFAULT_VALUES: a file of 1.0.2.7 or
+                              // before has no Deadzone, and 0 would give a drifting stick the game's walk at once
     // The colour filter and the HDR output (runtime/colour_filter.h; the menu's Graphics & Audio > Colour). Each one's
     // default is 0 (neutral, off), so none needs a value in CONFIG_DEFAULT_VALUES either
     int colour_hue;           // [Colour] Hue: degrees, -180..180

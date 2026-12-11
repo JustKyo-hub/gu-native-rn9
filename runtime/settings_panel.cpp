@@ -972,6 +972,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(face_buttons);
     SAME(ldn_port);
     SAME(sync_small_monsters);
+    SAME(mods_warning);    // (1.1: Multiplayer, Warn about mods)
     SAME(play_with_mhxx);  // (1.0.2.6: Multiplayer, Play with MHXX players)
     SAME(bonus_content);
     SAME(flex_cancel);  // (Gameplay > Comforts)
