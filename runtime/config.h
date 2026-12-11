@@ -274,6 +274,9 @@ typedef struct {
     int stats_size;           // [Performance] StatsSize: the FPS counter's size, 0 Medium (the default), 1 Small, 2 Large
     int near_leaves;          // [Performance] NearLeaves (fix1208): 1 the see-through plants right at the camera fade away and
                               // are not drawn there (nvn/vulkan/exec.c near_fs); 0 (the default) drawn as always
+    int mods_warning;         // (1.1) [Multiplayer] ModsWarning: before the game first reaches a hub server in a session, a
+                              // card names the mods and cheats on and can turn the cheats off (settings_panel.cpp); never
+                              // a block. On by default: CONFIG_DEFAULT_VALUES names it (.mods_warning), after the others
 } Config;
 // [Performance] LowEndHUD: Screen, the HUD at the screen's size up to 720 lines or twice the 3D picture's (as before); 720,
 // at most 720 lines; With3D, in the 3D picture itself, as without Low-end mode (no picture at the HUD's size, nothing to
