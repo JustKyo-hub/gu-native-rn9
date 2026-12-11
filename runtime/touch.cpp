@@ -162,12 +162,14 @@ enum Ctl {
     C_MMINUS,            // hunt's own Minus hidden)
     C_TREE,              // (1.0.2: the Smithy's weapon tree, runtime/weapon_tree.h; last, so the layouts' bits stay)
     C_CHAT,              // (1.0.2: the chat's button, drawn and tapped by the chat: chat_port.cpp, at this place and size)
+    C_ART1, C_ART2, C_ART3,  // (1.1, A13: the Hunter Arts' own buttons, [Touch] ShowArtButtons; last, so the bits stay)
     C_COUNT
 };
 const int C_LAID = C_STICK + 1;
+bool is_art(int i) { return i >= C_ART1 && i <= C_ART3; }
 // The controls the editor places, kept in touch_layout.txt by their keys: those up to the stick, and the weapon tree's
 // button (1.0.2: last in the list, so the layouts' bits of the others stay)
-bool laid(int i) { return (i >= 0 && i < C_LAID) || i == C_TREE || i == C_CHAT; }
+bool laid(int i) { return (i >= 0 && i < C_LAID) || i == C_TREE || i == C_CHAT || is_art(i); }
 enum Icon { I_ATTACK, I_DODGE, I_SHIELD, I_BURST, I_TARGET_SELECT, I_CAMERA, I_MENU, I_MAP, I_GEAR, I_SHEATHE, I_RUN, I_STICK, I_DPAD,
             I_LETTER, I_MINUS, I_COMBO, I_SHOT, I_BOW, I_RELOAD, I_SCOPE, I_CROUCH, I_COATING, I_MELEE, I_GATHER, I_UP, I_DOWN,
             I_LEFT, I_RIGHT, I_LOCKON, I_MAPTOG, I_TREE, I_CHAT };
@@ -299,6 +301,12 @@ const Def DEFS[C_COUNT] = {
     {"weapon_tree", "Weapon tree", I_TREE, "", 0, false, .065f, .19f, .046f},
     // (1.0.2) the chat's button: where it was as it came (a ninth of a 16:9 screen's width in, 30 % down), its size
     {"chat_button", "Chat button", I_CHAT, "", 0, false, .196f, .70f, .048f},
+    // (1.1, A13) the Hunter Arts' own buttons ([Touch] ShowArtButtons, off): a tap performs the art as a tap on its row of
+    // the HUD's panel does (art_tap: the player's Control Type). A row left of the minimap, above the right thumb's arc
+    // (the arc itself and the minimap's corner are taken). No gauge on them (yet): the HUD's panel shows it
+    {"art1", "Hunter Art 1", I_LETTER, "1", 0, true, .72f, .74f, .045f},
+    {"art2", "Hunter Art 2", I_LETTER, "2", 0, true, .61f, .74f, .045f},
+    {"art3", "Hunter Art 3", I_LETTER, "3", 0, true, .50f, .74f, .045f},
 };
 // which layout a control belongs to: the hunt's (the pill, B, the map, the stick), the menus' (the d-pad, the diamond,
 // Minus), or both
@@ -350,6 +358,7 @@ int show_setting(int i) {  // the [Touch] Show* a control follows (the settings 
     case C_LOCKON: return TB_LOCKON;
     case C_MAPTOG: return TB_MAP_BUTTON;
     case C_TREE: return TB_WEAPON_TREE;
+    case C_ART1: case C_ART2: case C_ART3: return TB_ART_BUTTONS;
     default: return -1;
     }
 }
@@ -381,11 +390,21 @@ bool map_here(bool menu) {
     return config_live_touch_show(TB_MAP_BUTTON) && g_in_quest.load() && plat_now_ns() - g_town_ns >= 500 * 1000000ull &&
            !(menu && g_menu_town.load());
 }
+// (1.1, A13) the Hunter Arts' buttons: in a quest, a hunter's (a Prowler's Support Moves are on its item bar), outside the
+// game's menus; as many as the arts' panel showed in this quest (all three while it isn't known)
+std::atomic<int> g_art_rows{0};    // (touch_input: the rows the arts' panel showed lately in this quest, 0 not known)
+std::atomic<bool> g_prowler_now;   // (touch_input: the player is a Prowler)
+std::atomic<int> g_weapon_now{-1}; // (touch_input: the weapon in hand, the game's number, -1 none: its pictures, 1.1 A7)
+bool arts_here(int i, bool menu) {
+    if (menu || !config_live_touch_show(TB_ART_BUTTONS) || !g_in_quest.load() || g_prowler_now.load()) return false;
+    int n = g_art_rows.load();
+    return n <= 0 || i - C_ART1 < n;
+}
 // A control the emulator-style layout's editor can hide (Layout.off): any of its own but the settings button, the way back
 // to the settings ([Touch] Show* hide the port's own layout's, in the settings: its editor has no Hide for those)
 bool hideable(int i) {
     return g_kind.load() == KIND_EMU && i != C_SETTINGS &&
-           (emu_ctl(i) || i == C_STICK || i == C_LOCKON || i == C_MAPTOG || i == C_TREE || is_combo(i));
+           (emu_ctl(i) || i == C_STICK || i == C_LOCKON || i == C_MAPTOG || i == C_TREE || is_combo(i) || is_art(i));
 }
 // The emulator-style layout: its own buttons, the stick, the settings and Lock-on buttons, the combined buttons, each but
 // the settings button unless its editor hid it; in a menu of the game's nothing changes (its d-pad is always there: no
@@ -407,6 +426,7 @@ bool tree_here() {
 bool in_mode(int i, bool menu) {
     if (i == C_CHAT) return false;  // (the chat draws it and takes its finger: chat_port.cpp, at its place - touch_chat_place)
     if (i == C_TREE) return tree_here();
+    if (is_art(i)) return arts_here(i, menu) && !(g_kind.load() == KIND_EMU && (g_off[i >> 6].load() >> (i & 63) & 1));
     if (g_kind.load() == KIND_EMU) return emu_mode(i, menu);
     if (emu_ctl(i)) return false;  // (the emulator-style layout's alone)
     // (the run button: with StickRun Off, in a hunt and in towns, either layout, never in a menu - R turns its pages;
@@ -442,6 +462,7 @@ bool in_mode(int i, bool menu) {
 bool in_editor(int i) {
     if (i == C_TREE) return config_live_touch_show(TB_WEAPON_TREE) != 0;  // (1.0.2: placed in either layout's editor)
     if (i == C_CHAT) return chat_bubble_on();  // (1.0.2: the chat's button, while Chat > Options > Chat button is on)
+    if (is_art(i)) return config_live_touch_show(TB_ART_BUTTONS) != 0;  // (1.1: either layout's editor)
     if (g_kind.load() == KIND_EMU) {  // (the emulator-style layout's: the hidden ones too, faded, for its Show)
         if (emu_ctl(i) || i == C_STICK || i == C_SETTINGS) return true;
         if (i == C_ITEML || i == C_ITEMR) return config_live_touch_show(TB_ITEM_ARROWS) != 0;
@@ -526,6 +547,13 @@ struct HudVals {
 };
 const int IMAGE_NAME = 48;  // (a picture's file name, Layout.image)
 const int PROFILES_N = 10;  // the layout profiles (below)
+const int PROFILE_NAME = 32;  // (1.1, A10: a profile's name, Layout.name)
+const int WPIC_MAX = 96;      // (1.1, A7: the pictures for a weapon a layout holds, Layout.wpic)
+const int PIC_KNOB = C_COUNT; // (the stick's knob, in a weapon's pictures and by name: stick_knob)
+struct WeaponPic {
+    int weapon, ctl;          // the game's weapon number (hle/weapon.c weapon_class); the control (PIC_KNOB: the knob)
+    char file[IMAGE_NAME];
+};
 struct Layout {
     float x[C_COUNT], y[C_COUNT], scale[C_COUNT];
     int style;                               // STYLE_*
@@ -549,7 +577,34 @@ struct Layout {
                                              // ("A+X", config_combo_text; "" none: combo <n> <buttons>, - for none). A
                                              // file with no such line (a layout or a profile from before) takes 1.0.1.1's
                                              // [Touch] Combo1..6, the rest none; a new layout has none
+    CtlBits letters;                         // (1.1, A8) controls whose picture shows their button's letters over it
+                                             // (letters <key>: the pictures' window's Letters)
+    char name[PROFILE_NAME];                 // (1.1, A10) the profile's name, the player's ("" none: name <text>)
+    WeaponPic wpic[WPIC_MAX];                // (1.1, A7) a control's picture with one weapon in hand only, over its own
+    int wpic_n;                              // (image_weapon <weapon> <key> <file>: WEAPON_CODE)
 };
+// (1.1, A7, A9) The weapons' short names in a picture's file name (<weapon>-<button>.png) and the layout's lines, by the
+// game's weapon number (no 5; 15 a Prowler)
+const char *const WEAPON_CODE[16] = {"gs", "sns", "hammer", "lance", "hbg", "", "lbg", "ls",
+                                     "sa", "gl", "bow", "db", "hh", "ig", "cb", "prowler"};
+int weapon_by_code(const char *c, size_t n) {
+    for (int w = 0; w < 16; w++)
+        if (WEAPON_CODE[w][0] && strlen(WEAPON_CODE[w]) == n && !SDL_strncasecmp(c, WEAPON_CODE[w], n)) return w;
+    return -1;
+}
+void wpic_set(Layout &l, int weapon, int ctl, const char *file) {  // ("" takes it off)
+    for (int k = 0; k < l.wpic_n; k++)
+        if (l.wpic[k].weapon == weapon && l.wpic[k].ctl == ctl) {
+            if (*file) snprintf(l.wpic[k].file, IMAGE_NAME, "%s", file);
+            else l.wpic[k] = l.wpic[--l.wpic_n], l.wpic[l.wpic_n] = WeaponPic{};
+            return;
+        }
+    if (*file && l.wpic_n < WPIC_MAX) {
+        WeaponPic &p = l.wpic[l.wpic_n++];
+        p.weapon = weapon, p.ctl = ctl;
+        snprintf(p.file, IMAGE_NAME, "%s", file);
+    }
+}
 // The layout editor's panel: its middle where the player dragged it (fractions of the screen's width from the left and
 // of its height from the top; below 0 its usual place, a little above the middle) and its size (EPANEL_MIN to 100 %).
 // Kept in the file however the editor closes, Save or Cancel (editor_panel in touch_layout.txt: the MH4U port's the same)
@@ -608,6 +663,21 @@ int ctl_by_key(const char *key) {
         if (laid(i) && !strcmp(key, DEFS[i].key)) return i;
     return -1;
 }
+// (1.1, A6) The menu pad's tabs and Minus by their keys (their pictures, places, letters); -1 none
+int member_by_key(const char *key) {
+    for (int i = C_ML; i <= C_MMINUS; i++)
+        if (!strcmp(key, DEFS[i].key)) return i;
+    return -1;
+}
+bool image_ok(int i);
+// (1.1, A7, A9) A control that takes a picture by its key, the stick's knob as stick_knob (PIC_KNOB); -1 none
+int pic_key(const char *key) {
+    if (!strcmp(key, "stick_knob")) return PIC_KNOB;
+    for (int i = 0; i < C_COUNT; i++)
+        if (image_ok(i) && !strcmp(key, DEFS[i].key)) return i;
+    return -1;
+}
+const char *pic_key_name(int c) { return c == PIC_KNOB ? "stick_knob" : DEFS[c].key; }
 // A file's text, whole (false: it can't be read)
 bool read_text(const char *path, std::string *out) {
     out->clear();
@@ -642,7 +712,24 @@ void parse_layout(const std::string &text, Layout *l, EditPanel *ep) {
             int c = ctl_by_key(name);
             if (!strcmp(key, "hidden") && c >= 0) { l->off |= ctl_bit(c); continue; }
             if (!strcmp(key, "hold") && c >= 0) { l->hold |= ctl_bit(c); continue; }
-            if (c < 0 && !strcmp(name, DEFS[C_MMINUS].key)) c = C_MMINUS;  // (its picture alone: 1.0.2)
+            if (c < 0) c = member_by_key(name);  // (the menu pad's tabs and Minus: their pictures, 1.0.2 and 1.1)
+            if (!strcmp(key, "letters") && c >= 0) { l->letters |= ctl_bit(c); continue; }  // (1.1, A8)
+            if (!strcmp(key, "name")) {  // (name <text>: the profile's, to the line's end; 1.1, A10)
+                const char *f = strstr(line, key) + strlen(key);
+                while (*f == ' ' || *f == '\t') f++;
+                snprintf(l->name, PROFILE_NAME, "%s", f);
+                continue;
+            }
+            if (!strcmp(key, "image_weapon")) {  // (image_weapon <weapon> <key> <file>, the file to the line's end: 1.1, A7)
+                char wk[32], ck[64];
+                int at2 = 0;
+                if (sscanf(line, "%*s %31s %63s %n", wk, ck, &at2) == 2 && at2 > 0) {
+                    int w = weapon_by_code(wk, strlen(wk)), cc = pic_key(ck);
+                    const char *f = line + at2;
+                    if (w >= 0 && cc >= 0 && *f && !strchr(f, '/') && !strchr(f, '\\')) wpic_set(*l, w, cc, f);
+                }
+                continue;
+            }
             if (!strcmp(key, "bare")) continue;  // (1.0.1's first test builds: a picture without the button's frame.
                                                  // Every picture is drawn alone now: the line is read and left out)
             if (!strcmp(key, "image") && c >= 0) {  // (image <key> <file>: the name, to the line's end)
@@ -690,6 +777,9 @@ void parse_layout(const std::string &text, Layout *l, EditPanel *ep) {
         for (int i = 0; i < C_COUNT; i++)
             if (laid(i) && !strcmp(key, DEFS[i].key) && x > 0 && x < 4 && y > 0 && y < 1 && s >= .4f && s <= 2.5f)
                 l->x[i] = x, l->y[i] = y, l->scale[i] = s;
+        for (int i = C_ML; i <= C_MMINUS; i++)  // (1.1, A6: the menu pad's tabs and Minus moved from their places by it and
+            if (!strcmp(key, DEFS[i].key) && fabsf(x) < 1.5f && fabsf(y) < 1.5f && s >= .4f && s <= 2.5f)  // sized alone)
+                l->x[i] = x, l->y[i] = y, l->scale[i] = s;
         for (int p = 0; p < HUD_PROFILES; p++)
             for (int k = 0; k < HP_COUNT; k++) {
                 char hname[32];
@@ -725,6 +815,8 @@ bool save_layout_file(const char *path, const Layout &l, const EditPanel *ep) {
     fprintf(f, "# touch controls: name, centre (screen heights from its edge and the bottom), size\n");
     for (int i = 0; i < C_COUNT; i++)
         if (laid(i)) fprintf(f, "%s %.4f %.4f %.3f\n", DEFS[i].key, l.x[i], l.y[i], l.scale[i]);
+    fprintf(f, "# the menu pad's tabs and Minus: moved from their places by it (screen heights, right and up), size\n");
+    for (int i = C_ML; i <= C_MMINUS; i++) fprintf(f, "%s %.4f %.4f %.3f\n", DEFS[i].key, l.x[i], l.y[i], l.scale[i]);
     fprintf(f, "# the game's HUD parts with the touch controls: name, offset from their place (the game's 1280x720 units), size, "
                "opacity, hidden\n");
     for (int k = 0; k < HP_COUNT; k++) {
@@ -751,7 +843,15 @@ bool save_layout_file(const char *path, const Layout &l, const EditPanel *ep) {
         if (l.image[i][0]) fprintf(f, "image %s %s\n", DEFS[i].key, l.image[i]);
     }
     if (l.knob[0]) fprintf(f, "image_knob %s\n", l.knob);
-    if (l.image[C_MMINUS][0]) fprintf(f, "image %s %s\n", DEFS[C_MMINUS].key, l.image[C_MMINUS]);
+    for (int i = C_ML; i <= C_MMINUS; i++)
+        if (l.image[i][0]) fprintf(f, "image %s %s\n", DEFS[i].key, l.image[i]);
+    fprintf(f, "# (1.1) the buttons' letters over their pictures (letters <key>), the pictures with one weapon only\n"
+               "# (image_weapon <weapon> <key> <file>), the profile's name (name <text>)\n");
+    for (int i = 0; i < C_COUNT; i++)
+        if ((l.letters >> i & 1) && image_ok(i)) fprintf(f, "letters %s\n", DEFS[i].key);
+    for (int k = 0; k < l.wpic_n; k++)
+        fprintf(f, "image_weapon %s %s %s\n", WEAPON_CODE[l.wpic[k].weapon], pic_key_name(l.wpic[k].ctl), l.wpic[k].file);
+    if (l.name[0]) fprintf(f, "name %s\n", l.name);
     fprintf(f, "# the combined buttons: the game's buttons each presses together (- none)\n");
     for (int k = 0; k < TOUCH_COMBOS; k++) fprintf(f, "combo %d %s\n", k + 1, l.combo[k][0] ? l.combo[k] : "-");
     if (ep) {
@@ -938,7 +1038,9 @@ Geo place(const Layout &l, int i, float w, float h) {
         int n = i == C_ML ? 0 : i == C_MR ? 1 : i == C_MZL ? 2 : i == C_MZR ? 3 : 4;
         static const float ox[5] = {-MPAD_TAB_X, MPAD_TAB_X, -MPAD_TAB_X, MPAD_TAB_X, MPAD_MINUS_X},
                            oy[5] = {MPAD_TAB_Y, MPAD_TAB_Y, MPAD_TAB2_Y, MPAD_TAB2_Y, MPAD_MINUS_Y};
-        return {ImVec2(g.c.x + ox[n] * k * h, g.c.y - oy[n] * k * h), d.r * k * h};
+        // (1.1, A6: each moved from there and sized on its own in the editor: x, y its offset, right and up, in screen
+        // heights; scale its own size times the pad's)
+        return {ImVec2(g.c.x + ox[n] * k * h + l.x[i] * h, g.c.y - oy[n] * k * h - l.y[i] * h), d.r * k * h * l.scale[i]};
     }
     return {ImVec2(d.right ? w - l.x[i] * h : l.x[i] * h, h - l.y[i] * h), d.r * l.scale[i] * h};
 }
@@ -1068,12 +1170,12 @@ int hit(const Layout &l, float x, float y, float w, float h, int *part, float sl
         if (d < 1 && of_mpad(i) && !editor) d *= .01f;  // (the menu pad's tabs over a button placed under them: theirs)
         if (d < 1 && d < bd) bd = d, best = i;
     }
-    if (editor && in_editor(C_MPAD))  // (the editor: a tab or Minus picks the menu pad, which they go with)
+    if (editor && in_editor(C_MPAD))  // (the editor: a tab or Minus picks itself, moved and sized on its own: 1.1, A6)
         for (int i = C_ML; i <= C_MMINUS; i++) {
             Geo g = place(l, i, w, h);
             float d = is_tab(i) ? std::max(fabsf(x - g.c.x) / (g.r * TAB_W * slop), fabsf(y - g.c.y) / (g.r * TAB_H * slop))
                                 : hypotf(x - g.c.x, y - g.c.y) / (g.r * slop);
-            if (mpad_member(i) && d < 1 && d < bd) bd = d, best = C_MPAD;
+            if (mpad_member(i) && d < 1 && d < bd) bd = d, best = i;
         }
     if (best == C_ATTACK && part) {
         Geo g = place(l, C_ATTACK, w, h);
@@ -2042,7 +2144,7 @@ bool holdable(int i) {
 // buttons as in 1.0, and the stick - its base, and its knob apart -, both d-pads, the sprint lock's circle, the item bar's
 // arrows, the attacks' pill and corner band, the menu pad), drawn in place of the control's whole look (pic_only); and
 // the menu pad's Minus (1.0.2: it goes with the pad, its picture is its own; the tabs have none)
-bool image_ok(int i) { return laid(i) || i == C_MMINUS; }
+bool image_ok(int i) { return laid(i) || of_mpad(i); }  // (1.1, A6: the menu pad's tabs too)
 
 // ---- the layout editor: the touch controls and the game's HUD. A panel in two rows: what is picked (smaller, bigger,
 // hide or show a part - or a control of the emulator-style layout -, back to its default, held by a tap, a picture of
@@ -2195,7 +2297,13 @@ bool same_layout(const Layout &a, const Layout &b) {
             if (!same_hud(a.hud[p][k], b.hud[p][k])) return false;
     for (int k = 0; k < TOUCH_COMBOS; k++)
         if (strcmp(a.combo[k], b.combo[k])) return false;
-    return !memcmp(a.image, b.image, sizeof a.image) && !strcmp(a.knob, b.knob);
+    if (a.letters != b.letters || strcmp(a.name, b.name) || a.wpic_n != b.wpic_n) return false;  // (1.1)
+    for (int k = 0; k < a.wpic_n; k++)
+        if (a.wpic[k].weapon != b.wpic[k].weapon || a.wpic[k].ctl != b.wpic[k].ctl || strcmp(a.wpic[k].file, b.wpic[k].file))
+            return false;
+    for (int i = 0; i < C_COUNT; i++)
+        if (strcmp(a.image[i], b.image[i])) return false;
+    return !strcmp(a.knob, b.knob);
 }
 // (T39, 1.0.2) The profile in use is about to be left (another one used or made new, from the settings or the editor):
 // one whose file was never written - a new install's profile 1, a layout from before the profiles - gets it now, the
@@ -2377,7 +2485,7 @@ void prof_tap(State &s, float x, float y) {
 // the player's own in (Android's ImportActivity, a desktop's file dialog: runtime/pc_actions.c); the folder is read again
 // while the window is open. The pictures are the player's own, and their responsibility. A picture is the control's
 // whole look (pic_only: 1.0.1). For (the stick's alone): its base's picture or its knob's
-enum { IA_NONE, IA_PREV, IA_NEXT, IA_KNOB, IA_ADD, IA_CLOSE, IA_COUNT };
+enum { IA_NONE, IA_PREV, IA_NEXT, IA_KNOB, IA_LETTERS, IA_ADD, IA_CLOSE, IA_COUNT };
 const int IMG_PAGE = 12;  // (two rows of six)
 void img_window(float w, float h, Rect *win, Rect tile[IMG_PAGE], Rect btn[IA_COUNT], float *say_y) {
     float ww = std::min(w * .96f, 1.75f * h), wh = .74f * h, x0 = (w - ww) * .5f, y0 = (h - wh) * .5f;
@@ -2459,12 +2567,62 @@ void img_tap(State &s, float x, float y) {
         } else if (i == IA_KNOB && img_has_part(c)) {
             s.img_minus = !s.img_minus;
             img_page_of(s);
+        } else if (i == IA_LETTERS && c >= 0 && c != C_STICK) {  // (1.1, A8: the button's letters over its picture)
+            int lc = c == C_MPAD && s.img_minus ? C_MMINUS : c;
+            s.layout.letters ^= ctl_bit(lc);
         } else if (i == IA_PREV) s.img_page = (s.img_page + pages - 1) % pages;
         else if (i == IA_NEXT) s.img_page = (s.img_page + 1) % pages;
         else if (i == IA_ADD) make_folder(profiles_dir()), make_folder(images_dir()), request_pictures();
         else if (i == IA_CLOSE) s.img_open = false;
         return;
     }
+}
+// (1.1, A9) Pictures added named after a button go on it by themselves: the Add pictures screen (Android's
+// PicturesActivity, a desktop's file dialog: runtime/pc_actions.c) lists what it copied in the images folder's .batch,
+// read here at most once a second and then removed. <button>.png goes on that button of the layout in use (the stick's
+// knob: stick_knob.png), <weapon>-<button>.png on it with that weapon in hand only (WEAPON_CODE: bow-fire.png); any other
+// name stays in the folder for the editor's window. In the editor its layout takes them (Save keeps them); else the
+// layout in use and its profile's file at once. A name such pictures are shared by: a whole set goes on in one go
+int picture_by_name(Layout &l, const char *file) {
+    const char *dot = strrchr(file, '.');
+    if (!dot || dot == file) return 0;
+    std::string base(file, dot - file);
+    size_t dash = base.find('-');
+    int w = dash == std::string::npos ? -1 : weapon_by_code(base.c_str(), dash);
+    int c = pic_key(w >= 0 ? base.c_str() + dash + 1 : base.c_str());
+    if (c < 0) return 0;
+    if (w >= 0) wpic_set(l, w, c, file);
+    else snprintf(c == PIC_KNOB ? l.knob : l.image[c], IMAGE_NAME, "%s", file);
+    rt_logf("[touch] picture %s: on %s%s%s\n", file, pic_key_name(c), w >= 0 ? " with " : "", w >= 0 ? WEAPON_CODE[w] : "");
+    return 1;
+}
+void pictures_batch_poll(State &s, uint64_t now) {
+    static uint64_t next;
+    if (now < next) return;
+    next = now + 1000 * MS;
+    std::string path = images_dir() + "/.batch", text;
+    if (!read_text(path.c_str(), &text)) return;
+    remove(path.c_str());
+    int done = 0;
+    for (size_t at = 0, end; at < text.size(); at = end + 1) {
+        end = text.find('\n', at);
+        if (end == std::string::npos) end = text.size();
+        std::string f = text.substr(at, end - at);
+        while (!f.empty() && (f.back() == '\r' || f.back() == ' ')) f.pop_back();
+        if (f.empty() || f.size() >= (size_t)IMAGE_NAME || f.find('/') != std::string::npos || f.find('\\') != std::string::npos) continue;
+        done += picture_by_name(s.layout, f.c_str());
+    }
+    bool editor = s.edit;
+#ifndef __ANDROID__
+    editor |= s.hud_edit;
+#endif
+    rt_logf("[touch] pictures added: %d put on their buttons by name%s\n", done, editor ? " (the editor's layout: Save keeps them)" : "");
+    if (!done || editor) return;
+    s.layout.profile_line = true;
+    s.saved = s.base = s.layout;
+    save_layout(s.layout, s.epanel);
+    publish_hud(s.layout);
+    profile_store(s.layout);
 }
 // The next way of laying out the attacks. What the corner band would cover goes inside its bend; leaving it, back to
 // where it was when the editor opened
@@ -2487,6 +2645,12 @@ const int ZONE_SEL = 100;  // (s.sel / a finger's ctl: a HUD part, ZONE_SEL + it
 void clamp_place(State &s, int i) {
     float wmax = s.w / s.h;
     s.layout.scale[i] = std::clamp(s.layout.scale[i], i == C_CORNER ? .7f : .5f, i == C_CORNER ? 1.3f : 2.2f);
+    if (of_mpad(i) && i != C_MPAD) {  // (1.1, A6: a tab or Minus moved on its own, kept on the screen)
+        Geo g = place(s.layout, i, s.w, s.h);
+        float dx = std::clamp(g.c.x, g.r, std::max(g.r, s.w - g.r)) - g.c.x, dy = std::clamp(g.c.y, g.r, std::max(g.r, s.h - g.r)) - g.c.y;
+        s.layout.x[i] += dx / s.h, s.layout.y[i] -= dy / s.h;
+        return;
+    }
     if (i == C_MPAD) {  // (its whole group on the screen: the tabs above it, Minus below, as place() draws it)
         float k = s.layout.scale[i], hw = MPAD_HALF_W * k;
         s.layout.x[i] = std::clamp(s.layout.x[i], hw, std::max(hw, wmax - hw));
@@ -2737,7 +2901,8 @@ void edit_event(State &s, const SDL_Event *e, float x, float y) {
             part_move(s, f->ctl - ZONE_SEL, dx, dy);
         } else if (f->ctl >= 0) {
             if ((f->ctl == C_ITEML || f->ctl == C_ITEMR || f->ctl == C_RUNLOCK) && !arrow_placed(s.layout, f->ctl)) pin_arrow(s, f->ctl);
-            s.layout.x[f->ctl] += (DEFS[f->ctl].right ? -dx : dx) / s.h;
+            bool member = of_mpad(f->ctl) && f->ctl != C_MPAD;  // (1.1, A6: its offset from the pad, right and up)
+            s.layout.x[f->ctl] += (DEFS[f->ctl].right && !member ? -dx : dx) / s.h;
             s.layout.y[f->ctl] -= dy / s.h;
             clamp_place(s, f->ctl);
         }
@@ -3112,6 +3277,15 @@ extern "C" bool touch_event(const SDL_Event *e) {
             tap_due();
             return true;
         }
+        // (1.1, A15) the sprint lock's circle as a button of its own ([Touch] AutoRunButton, off): shown where it is (above
+        // the stick, or where the editor put it) whenever a run can lock, a tap there starts the locked run - the hunter
+        // runs forward by itself, steered with the camera - and another tap, the stick, the weapon or a menu end it
+        if (config_live_touch_show(TB_RUN_BUTTON) && !s.run_lock && s.run_can && !s.stick_on && on_lock_circle(s, x, y)) {
+            s.run_lock = s.run_free = true;
+            tap_due();
+            rt_logf("[touch] run locked (the auto-run button)\n");
+            return true;
+        }
         int part = 0, c = hit(s.layout, x, y, s.w, s.h, &part, 1.22f, false, s.menu);
         if ((c == C_R || c == C_DODGE || c == C_CORNER || c == C_RSECOND || c == C_AMMO_UP || c == C_AMMO_DOWN) && item.in(x, y))
             c = -1;  // (narrow screens: their default places, and B's in layouts saved before, reach the item bar)
@@ -3135,6 +3309,7 @@ extern "C" bool touch_event(const SDL_Event *e) {
             if (c == C_LOCKON) lock_set(s, !s.lock, "the Lock-on button");  // (as it lands; lit while held, presses nothing)
             if (c == C_MAPTOG) map_toggle(s);
             if (c == C_TREE) g_tree_tap = true, f->done = true;  // (1.0.2: the tree opens once the lock is let go)
+            if (is_art(c)) art_tap(s, c - C_ART1, now);  // (1.1, A13: as a tap on its row of the HUD's panel)
             // (a button a tap holds down, Layout.hold: this tap holds it, what it presses now staying pressed after the
             // finger lifts, lit; the next tap lets it go, and presses nothing more)
             if ((s.layout.hold >> c & 1) && holdable(c)) {
@@ -3346,6 +3521,15 @@ extern "C" void touch_input(bool pad_connected, bool typing, uint64_t *buttons, 
     bool menu = menu_up();  // (1.0.2: the chat window afloat is no menu here - the controls go on: settings_panel.h)
     uint32_t hunter = weapon_hunter();
     g_in_quest = hunter != 0;  // (in_mode: the Lock-on button)
+    g_weapon_now = hunter ? weapon_class(hunter) : -1;  // (1.1, A7: the pictures for the weapon in hand)
+    g_prowler_now = weapon_prowler(hunter);
+    if (!hunter) g_art_rows = 0;  // (1.1, A13: the arts' buttons, as many as the panel shows)
+    else if (config_live_touch_show(TB_ART_BUTTONS) && s.w > 0 && s.h > 0) {
+        float rows[3][2];
+        int n = arts_rows(zones(), s.w, s.h, rows);
+        if (n > 0) g_art_rows = n;
+    }
+    pictures_batch_poll(s, now);  // (1.1, A9: pictures added named after a button go on it)
     play_seen(hunter);
     // (a bow or a gun being aimed draws on the layer of the game's menus, and it is the hunt's controls that it needs)
     bool game = game_menu(hunter) && !weapon_aiming(hunter) && !ranged_aim(hunter);
@@ -3850,6 +4034,7 @@ extern "C" void touch_game_held(bool on) { g_held_ns = on ? SDL_GetTicksNS() : 0
 // it goes; the picture held stayed where the part was, and it looked as if it no longer moved: the owner's Galaxy)
 // (hle/mousecam.c, each update of the hunter: the degrees the aim's slide turns the aim up by, taken)
 extern "C" float touch_aim_pitch(void) { return g_aim_pitch_deg.exchange(0.0f); }
+extern "C" void touch_aim_pitch_add(float deg) { g_aim_pitch_deg = g_aim_pitch_deg.load() + deg; }
 
 extern "C" void touch_hud_step(void) { g_part_moved_ns = SDL_GetTicksNS(); }
 // (1.0.2) The chat's button where the editor has it (chat_port.cpp: chat_overlay.h OverlayPort.place), the layout in use's:
@@ -5178,7 +5363,15 @@ void pic_only(ImDrawList *dl, ImTextureData *t, ImVec2 c, float r, float press, 
     float k = 1.0f - PIC_PRESS_SCALE * std::clamp(press, 0.0f, 1.0f);
     pic_fit(dl, t, ImVec2(c.x + shift.x, c.y + shift.y), r * k, r * k, pic_tint(press, a));
 }
-ImTextureData *pic_of(const Layout &l, int i) { return image_ok(i) ? pic_texture(l.image[i]) : nullptr; }
+// (1.1, A7) A control's picture now: the layout's for the weapon in hand, if it has one, else its own (PIC_KNOB the knob)
+const char *pic_name(const Layout &l, int i) {
+    int w = g_weapon_now.load();
+    if (w >= 0)
+        for (int k = 0; k < l.wpic_n; k++)
+            if (l.wpic[k].weapon == w && l.wpic[k].ctl == i) return l.wpic[k].file;
+    return i == PIC_KNOB ? l.knob : l.image[i];
+}
+ImTextureData *pic_of(const Layout &l, int i) { return image_ok(i) ? pic_texture(pic_name(l, i)) : nullptr; }
 // A round control's picture (a button, an item bar's arrow, the menu pad), if it has one
 bool pic_face(ImDrawList *dl, const Layout &l, int i, Geo g, float press, float a, ImVec2 shift = ImVec2(0, 0)) {
     ImTextureData *t = pic_of(l, i);
@@ -5226,7 +5419,7 @@ bool pic_band(ImDrawList *dl, const Layout &l, Geo g, int mask, float a) {
 // The stick with the player's pictures: its base (Layout.image) and its knob (Layout.knob), each alone in its place (the
 // knob pressed while the thumb is on it); either missing, the port's own of that one
 void stick_of(ImDrawList *dl, const Layout &l, ImVec2 base, ImVec2 knob, float r, float a, bool on) {
-    ImTextureData *tb = pic_texture(l.image[C_STICK]), *tk = pic_texture(l.knob);
+    ImTextureData *tb = pic_texture(pic_name(l, C_STICK)), *tk = pic_texture(pic_name(l, PIC_KNOB));
     if (!tb && !tk) {
         stick(dl, base, knob, r, a, on);
         return;
@@ -5240,7 +5433,7 @@ void stick_of(ImDrawList *dl, const Layout &l, ImVec2 base, ImVec2 knob, float r
 // The sprint lock's circle with a picture of the player's, faded in as the port's (lock_circle): pressed while armed,
 // pulsing while locked
 void lock_circle_of(ImDrawList *dl, const Layout &l, ImVec2 c, float cr, float a, bool armed, bool locked) {
-    ImTextureData *t = a > 0.0f ? pic_texture(l.image[C_RUNLOCK]) : nullptr;
+    ImTextureData *t = a > 0.0f ? pic_texture(pic_name(l, C_RUNLOCK)) : nullptr;
     if (!t) {
         lock_circle(dl, c, cr, a, armed, locked);
         return;
@@ -5292,7 +5485,7 @@ void control_face(ImDrawList *dl, ImFont *font, const Layout &l, int i, float w,
                 v = std::clamp((d - .9f * g.r) / reach, 0.0f, 1.0f) * std::clamp((up - LOCK_UP) / .15f, 0.0f, 1.0f);
             }
             lock_circle_of(dl, l, lg.c, lg.r, a * v, s.run_over, s.run_lock);
-            if (s.run && !pic_texture(l.image[C_STICK])) {  // (running: a gold ring round the rim, and streaks behind the
+            if (s.run && !pic_texture(pic_name(l, C_STICK))) {  // (running: a gold ring round the rim, and streaks behind the
                                                             // knob; not round a picture of the player's)
                 dl->AddCircle(base, g.r * 1.12f, fade(GLOW, a * .85f), 48, g.r * .07f);
                 float dx = knob.x - s.bx, dy = knob.y - s.by, n = std::max(1.0f, hypotf(dx, dy));
@@ -5334,7 +5527,15 @@ void control_face(ImDrawList *dl, ImFont *font, const Layout &l, int i, float w,
         if (!pic_face(dl, l, i, g, mask ? .6f : 0.0f, a, pic_lean(mask, g.r))) menu_pad(dl, g, thumb, mask, a, thumb.x != g.c.x || thumb.y != g.c.y);
         return;
     }
-    if (is_tab(i)) { tab(dl, font, g, i == C_ML || i == C_MZL, mpad_label(i), mask != 0, a); return; }
+    if (is_tab(i)) {  // (1.1, A6: a picture of the player's in the tab's box)
+        if (ImTextureData *t = pic_of(l, i)) {
+            float k = 1.0f - PIC_PRESS_SCALE * (mask ? 1.0f : 0.0f);
+            pic_fit(dl, t, g.c, g.r * TAB_W * k, g.r * TAB_H * k, pic_tint(mask ? 1.0f : 0.0f, a));
+        } else {
+            tab(dl, font, g, i == C_ML || i == C_MZL, mpad_label(i), mask != 0, a);
+        }
+        return;
+    }
     if (i == C_CORNER) {
         if (!pic_band(dl, l, g, mask, a)) corner_band(dl, font, g, mask, a);
         return;
@@ -5404,8 +5605,28 @@ void control_face(ImDrawList *dl, ImFont *font, const Layout &l, int i, float w,
 
 // A control, and over it the mark of a button a tap holds: in the editor, and while it is held (in play not over a
 // picture of the player's, which shows it pressed itself)
+// (1.1, A8) Over a picture of the player's, the button's letters when the layout asks (Layout.letters: the pictures'
+// window's Letters): a combined button's buttons ("A+X"), another's own letter; large, gold, with a dark edge to read on
+// any picture
+void letters_over(ImDrawList *dl, ImFont *font, const Layout &l, int i, float w, float h, float a) {
+    if (!(l.letters >> i & 1) || !pic_of(l, i)) return;
+    char t[32];
+    if (is_combo(i)) combo_label(i, t, sizeof t);
+    else snprintf(t, sizeof t, "%s", i == C_ATTACK ? "A / X" : i == C_CORNER ? "A / X / R" : DEFS[i].letter);
+    if (!t[0]) return;
+    Geo g = place(l, i, w, h);
+    float fs = g.r * .9f;
+    ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0, t);
+    if (ts.x > g.r * 1.8f) fs *= g.r * 1.8f / ts.x, ts = font->CalcTextSizeA(fs, FLT_MAX, 0, t);
+    ImVec2 p(g.c.x - ts.x * .5f, g.c.y - ts.y * .52f);
+    float o = std::max(1.0f, fs * .07f);
+    const float OX[4] = {1, -1, 0, 0}, OY[4] = {0, 0, 1, -1};
+    for (int k = 0; k < 4; k++) dl->AddText(font, fs, ImVec2(p.x + o * OX[k], p.y + o * OY[k]), fade(IM_COL32(0, 0, 0, 255), a * .9f), t);
+    dl->AddText(font, fs, p, fade(GOLD, a), t);
+}
 void control(ImDrawList *dl, ImFont *font, const Layout &l, int i, float w, float h, const State &s, float a) {
     control_face(dl, font, l, i, w, h, s, a);
+    letters_over(dl, font, l, i, w, h, a);
     bool held = (s.latched >> i & 1) != 0;
     if ((l.hold >> i & 1) && holdable(i) && (s.edit || (held && !pic_of(l, i)))) hold_mark(dl, place(l, i, w, h), held && !s.edit, a);
 }
@@ -5680,14 +5901,22 @@ void draw_pictures(ImDrawList *dl, ImFont *font, const State &s, float w, float 
     char line[200];
     int pages = std::max(1, (s.img_n + IMG_PAGE - 1) / IMG_PAGE);
     if (!s.img_n) snprintf(line, sizeof line, "%s", T("No pictures yet: Add pictures copies yours in (PNG or JPG). They are your own responsibility."));
-    else snprintf(line, sizeof line, T("Page %d of %d. The pictures you add are your own responsibility."), s.img_page + 1, pages);
+    else if (c < 0) snprintf(line, sizeof line, T("Page %d of %d. The pictures you add are your own responsibility."), s.img_page + 1, pages);
+    else {  // (1.1, A9: the name that puts a picture added on this button by itself, and on it with one weapon only)
+        const char *key = pic_key_name(c == C_STICK && s.img_knob ? PIC_KNOB : c == C_MPAD && s.img_minus ? C_MMINUS : c);
+        int wn = g_weapon_now.load();
+        const char *code = wn >= 0 && WEAPON_CODE[wn][0] ? WEAPON_CODE[wn] : "bow";
+        snprintf(line, sizeof line, T("Page %d of %d. Added named %s.png, a picture goes here by itself; %s-%s.png, with that weapon only."),
+                 s.img_page + 1, pages, key, code, key);
+    }
     window_line(dl, font, win, say_y, h, line, INK);
     const char *const LABEL[IA_COUNT] = {"No picture", "<", ">",
                                          c == C_MPAD ? (s.img_minus ? "For: Minus" : "For: pad") : s.img_knob ? "For: knob" : "For: base",
+                                         c >= 0 && (s.layout.letters >> (c == C_MPAD && s.img_minus ? C_MMINUS : c) & 1) ? "Letters: on" : "Letters: off",
                                          "Add pictures", "Close"};
     for (int i = 0; i < IA_COUNT; i++) {
         bool off = (i == IA_NONE && (c < 0 || !img_target(s, c)[0])) || ((i == IA_PREV || i == IA_NEXT) && pages < 2) ||
-                   (i == IA_KNOB && !img_has_part(c));
+                   (i == IA_KNOB && !img_has_part(c)) || (i == IA_LETTERS && (c < 0 || c == C_STICK));
         window_button(dl, font, btn[i], h, T(LABEL[i]), s.img_btn == i, off, false);
     }
 }
@@ -6231,6 +6460,55 @@ extern "C" bool touch_combo_set(int k, const char *text) {
             ok ? "" : ", its file not written");
     return ok;
 }
+// (1.1, A10) A profile's name, the player's (the settings' profile pages): "" none or no such profile; and named so at
+// once (one line, at most PROFILE_NAME - 1 bytes), its file written - the layout in use's too, when it is that one.
+// false: an editor open, an empty slot, the file not written
+extern "C" void touch_profile_name(int n, char *out, size_t size) {
+    std::lock_guard<std::mutex> lk(g_lock);
+    ensure_loaded(g_s);
+    if (!size) return;
+    out[0] = 0;
+    if (n < 1 || n > PROFILES_N) return;
+    if (n == g_s.layout.profile) {
+        snprintf(out, size, "%s", g_s.layout.name);
+        return;
+    }
+    Layout l;
+    if (load_layout_file(profile_path(n).c_str(), &l, nullptr)) snprintf(out, size, "%s", l.name);
+}
+extern "C" bool touch_profile_set_name(int n, const char *name) {
+    std::lock_guard<std::mutex> lk(g_lock);
+    State &s = g_s;
+    ensure_loaded(s);
+    if (n < 1 || n > PROFILES_N || editing(s)) return false;
+    char t[PROFILE_NAME];
+    snprintf(t, sizeof t, "%s", name ? name : "");
+    for (char *c = t; *c; c++)
+        if (*c == '\n' || *c == '\r' || *c == '\t') *c = ' ';
+    size_t len = strlen(t);
+    while (len && (unsigned char)t[len - 1] >= 0x80 && (unsigned char)t[len - 1] < 0xC0) len--;  // (a cut UTF-8 letter)
+    if (len && (unsigned char)t[len - 1] >= 0xC0) len--;
+    t[len] = 0;
+    while (len && t[len - 1] == ' ') t[--len] = 0;
+    const char *from = t;
+    while (*from == ' ') from++;
+    bool ok;
+    if (n == s.layout.profile) {
+        snprintf(s.layout.name, sizeof s.layout.name, "%s", from);
+        s.layout.profile_line = true;
+        s.saved = s.base = s.layout;
+        save_layout(s.layout, s.epanel);
+        ok = profile_store(s.layout);
+    } else {
+        Layout l;
+        if (!load_layout_file(profile_path(n).c_str(), &l, nullptr)) return false;
+        snprintf(l.name, sizeof l.name, "%s", from);
+        l.profile = n;
+        ok = save_layout_file(profile_path(n).c_str(), l, nullptr);
+    }
+    rt_logf("[touch] profile %d named \"%s\"%s\n", n, from, ok ? "" : " (its file not written)");
+    return ok;
+}
 // ---- (1.0.2, S3) A profile in a .zip and back: Export and Import on the settings' profile page. The .zip holds
 // mhgu_profile.txt (the profile's file, its combined buttons too) and images/<file> for each picture it names that the
 // images folder has (never the port's own art). Read with runtime/unzip.c (stored or Deflate), written by zipw.c. A .zip
@@ -6635,6 +6913,12 @@ extern "C" void touch_draw(float w, float h) {
         float k = of_mpad(i) ? pad_a : s.menu && i != C_TREE ? .5f : 1.0f;  // (the tree's button: the menu's own)
         if (!of_mpad(i) && pad_a > 0 && in_mode(C_MPAD, s.menu) && under_mpad(s.layout, i, w, h)) k *= 1 - pad_a;
         if (k > .01f) control(dl, font, s.layout, i, w, h, s, a * k);
+    }
+    // (1.1, A15) the auto-run button: the sprint lock's circle, at rest while a run can lock (with the stick or the run going
+    // on, the stick draws it)
+    if (config_live_touch_show(TB_RUN_BUTTON) && s.run_can && !s.stick_on && !s.run_free) {
+        Geo lg = lock_geo(s.layout, s, w, h);
+        lock_circle_of(dl, s.layout, lg.c, lg.r, a, false, false);
     }
     // the HUD parts that answer a finger: the item bar's turn, the art performed (the item bar's arrows as
     // in a hunt while a menu is open too: nothing changes as one opens, though they turn nothing then)

@@ -407,6 +407,11 @@ static const char DEFAULT_INI[] =
     "; Default: 0\n"
     "CameraShake = 0\n"
     "\n"
+    "; How far a controller's stick has to move before it counts (round, each stick scaled from there): more if your\n"
+    "; controller's sticks drift, less to feel the smallest movement. 0 to 30 (%). The MHXX, MH4U and MH3U ports' the same\n"
+    "; Default: 10\n"
+    "Deadzone = 10\n"
+    "\n"
     "; The lock-on, as in the newer games: the camera keeps turning to the monster the game's Target Cam has chosen (or\n"
     "; the nearest), and a bow's or a bowgun's shot from a normal stance goes to it (the player's own aim, crouching fire\n"
     "; and the styles' moves are left alone). The Lock-on button on the screen (the port's own: it presses none of the\n"
@@ -496,6 +501,17 @@ static const char DEFAULT_INI[] =
     "; mod's). It is the port's own, not one of the game's buttons\n"
     "; Default: On\n"
     "ShowWeaponTree = On\n"
+    "\n"
+    "; The Hunter Arts' own buttons in a quest (1, 2, 3, as many as you have): a tap performs that art as a tap on its\n"
+    "; row of the HUD's panel does, with the controls of your Control Type. Move them in Customize controls and HUD\n"
+    "; Default: Off\n"
+    "ShowArtButtons = Off\n"
+    "\n"
+    "; With StickRun On: the sprint lock's circle shown as a button of its own while you can run, where it is (above the\n"
+    "; stick, or where Customize controls and HUD put it). A tap starts the run by itself, forward where the camera\n"
+    "; looks; another tap, the stick, drawing the weapon or a menu end it. The MHXX, MH4U and MH3U ports' the same\n"
+    "; Default: Off\n"
+    "AutoRunButton = Off\n"
     "\n"
     "; On: the movement stick comes to where your thumb lands near it, and goes back to its place when you lift it. Off:\n"
     "; it stays where it is\n"
@@ -1104,6 +1120,7 @@ const ConfigSetting g_settings[] = {
     {"Mouse", "MouseSensitivity", SET_FLOAT, F(mouse_sensitivity), 0, 0.1f, 10.0f, NULL, NULL, false, ERR_VIEW},
     ON_OFF("Controls", "PhoneRumble", phone_rumble, false),
     {"Controls", "CameraShake", SET_INT, F(camera_shake), 0, 0, 100, NULL, NULL, false, ERR_MISC},
+    {"Controls", "Deadzone", SET_INT, F(stick_deadzone), 0, 0, 30, NULL, NULL, false, ERR_MISC},
     ON_OFF("Controls", "LockOn", lock_on, false),
     ON_OFF("Controls", "GyroAim", gyro_aim, false),
     {"Controls", "GyroSensitivity", SET_FLOAT, F(gyro_sensitivity), 0, 0.2f, 3.0f, NULL, NULL, false, ERR_VIEW},
@@ -1148,6 +1165,8 @@ const ConfigSetting g_settings[] = {
     ON_OFF("Touch", "SlideBoth", touch_show[TB_SLIDE_BOTH], false),
     ON_OFF("Touch", "CameraRightHalf", touch_show[TB_CAM_RIGHT], false),  // (1.0.2, S-CAM)
     ON_OFF("Touch", "ShowWeaponTree", touch_show[TB_WEAPON_TREE], false),  // (1.0.2: runtime/weapon_tree.h)
+    ON_OFF("Touch", "ShowArtButtons", touch_show[TB_ART_BUTTONS], false),  // (1.1, A13: runtime/touch.cpp C_ART1..3)
+    ON_OFF("Touch", "AutoRunButton", touch_show[TB_RUN_BUTTON], false),     // (1.1, A15: runtime/touch.cpp)
 // (Combo<n>Pad: PADB_*'s order, config.h; 1.0.1.1's names first, as it wrote them; a version that doesn't know a name
 // reads None)
 #define COMBO_PADS "None,L3,R3,Minus,Guide,Misc,Paddle1,Paddle2,Paddle3,Paddle4,Touchpad,A,B,X,Y,L,R,ZL,ZR,Plus,Up,Down,Left,Right," \

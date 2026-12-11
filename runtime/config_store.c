@@ -29,7 +29,7 @@ static SDL_AtomicInt live_fps, live_fov, live_mouse, live_draw = {0x3f800000}, l
                      live_touch, live_touch_hud, live_touch_show[TB_COUNT], live_touch_combo[INI_COMBOS], live_touch_combo_pad[TOUCH_COMBOS], live_touch_cam, live_touch_opacity, live_lock_on = {1}, live_gyro_aim, live_gyro_sens, live_mouse_menus = {1},
                      live_touch_vibration = {1}, live_phone_rumble = {1}, live_show_stats, live_stats_size, live_pause_bg = {1}, live_pause_menu = {1},
                      live_shadows = {1}, live_bloom = {1}, live_grass = {1}, live_near_leaves, live_effects = {1}, live_reverb = {1},
-                     live_online_notice, live_send_all_rewards, live_gather_all, live_touch_cam_smooth, live_camera_shake, live_frame_gen,
+                     live_online_notice, live_send_all_rewards, live_gather_all, live_touch_cam_smooth, live_camera_shake, live_stick_deadzone = {10}, live_frame_gen,
                      live_upscale_sharp, live_monsters_on_map, live_damage_numbers, live_number_size, live_number_colour,
                      live_number_style, live_monster_bars, live_ps1_filter, live_text_outline;
 static void set_float(SDL_AtomicInt *slot, float value) {
@@ -147,6 +147,7 @@ static void publish_live(const Config *c, bool all) {
     if (all || c->touch_camera != saved.touch_camera) set_float(&live_touch_cam, c->touch_camera);
     if (all || c->touch_cam_smooth != saved.touch_cam_smooth) SDL_SetAtomicInt(&live_touch_cam_smooth, c->touch_cam_smooth);
     if (all || c->camera_shake != saved.camera_shake) SDL_SetAtomicInt(&live_camera_shake, c->camera_shake);
+    if (all || c->stick_deadzone != saved.stick_deadzone) SDL_SetAtomicInt(&live_stick_deadzone, c->stick_deadzone);
     if (all || c->touch_opacity != saved.touch_opacity) set_float(&live_touch_opacity, c->touch_opacity);
     if (all || c->touch_vibration != saved.touch_vibration) SDL_SetAtomicInt(&live_touch_vibration, c->touch_vibration);
     if (all || c->phone_rumble != saved.phone_rumble) SDL_SetAtomicInt(&live_phone_rumble, c->phone_rumble);
@@ -289,6 +290,7 @@ void config_combo_text(uint32_t mask, char *out, size_t size) {
 float config_live_touch_camera(void) { return get_float(&live_touch_cam); }
 int config_live_touch_cam_smooth(void) { return SDL_GetAtomicInt(&live_touch_cam_smooth); }
 int config_live_camera_shake(void) { return SDL_GetAtomicInt(&live_camera_shake); }
+int config_live_stick_deadzone(void) { return SDL_GetAtomicInt(&live_stick_deadzone); }
 float config_live_touch_opacity(void) { return get_float(&live_touch_opacity); }
 int config_live_touch_vibration(void) { return SDL_GetAtomicInt(&live_touch_vibration); }
 int config_live_phone_rumble(void) { return SDL_GetAtomicInt(&live_phone_rumble); }
