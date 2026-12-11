@@ -8,6 +8,8 @@
 //                      forge_onLoad, the version check, forge_onInit (a plugin with no forge_onLoad skips these)
 //   the frame update   forge_onUpdate(dt) after it, then the ImGui overlay's frame (runtime/overlay.cpp:
 //                      forge_onImGuiInit once, forge_onImGuiRender in Forge's window, forge_onImGuiFreeRender)
+//   NVN present        (Forge 2.0.0) forge_onNvnInit and forge_onNvnReady once, then forge_onNvnRender before each
+//                      picture goes out (runtime/nvn/objects.c: forge_nvn_present)
 //   cSystem ctor/dtor  the singletons (forge_singleton_*)
 // Hooks run through FN_ENTER (cpu.h, dispatch.c); hooks in a plugin's own code are guest code the interpreter reads.
 // Patches over data apply as written; a patch over code that redirects a function entry (Forge's own hook form,
@@ -35,10 +37,13 @@
 #include "overlay.h"
 #include "touch.h"
 
-#define FORGE_MAJOR 1
-#define FORGE_MINOR 5
-#define FORGE_PATCH 1
-#define FORGE_VERSION_STRING "1.5.1"
+// (1.1) Forge 2.0.0 (2026-11-15): its additions over 1.5.1 - forge_fs_openFile / getFileSize / readFile / closeFile, the
+// graphics' registerTexture / unregisterTexture / getSwapChainTextures, the plugins' forge_onNvnInit / forge_onNvnReady /
+// forge_onNvnRender - are here; a plugin made for 1.x still loads (Forge's rule: only a newer major, or minor, is refused)
+#define FORGE_MAJOR 2
+#define FORGE_MINOR 0
+#define FORGE_PATCH 0
+#define FORGE_VERSION_STRING "2.0.0"
 
 // Main module offsets (from its text) Forge uses, MHGU 1.4.0
 #define OFF_APP_RUN     0xB8692Cu  // sApp::run
@@ -54,6 +59,7 @@ typedef struct {
     Module *m;
     uint32_t on_load, on_init, on_update;
     uint32_t on_imgui[3];  // forge_onImGuiInit, forge_onImGuiRender, forge_onImGuiFreeRender (FORGE_IMGUI_*)
+    uint32_t on_nvn_init, on_nvn_ready, on_nvn_render;  // (Forge 2.0.0) forge_onNvnInit, forge_onNvnReady, forge_onNvnRender
     uint32_t param;  // PluginInitParam: u16 major, minor, patch; char name[64]
     bool active;  // not rejected (a plugin without forge_onLoad is active too)
 } Plugin;
@@ -906,6 +912,80 @@ HLE_FUNC("forge_fs_fileExists", f_file_exists) {
     RET(r == 0);
 }
 
+// (Forge 2.0.0) A file of the game's file system ("app:/...", "savedata:/..." as the game names them) through the game's
+// own nn::fs, as Forge does: a handle is nn::fs::FileHandle's word; the answer is true on success (nn::fs's result 0)
+#define FS_OPEN "_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci"
+#define FS_CLOSE "_ZN2nn2fs9CloseFileENS0_10FileHandleE"
+#define FS_SIZE "_ZN2nn2fs11GetFileSizeEPxNS0_10FileHandleE"
+#define FS_READ "_ZN2nn2fs8ReadFileENS0_10FileHandleExPvj"        // (handle, s64 offset, void *buffer, size_t size)
+#define FS_READ_N "_ZN2nn2fs8ReadFileEPjNS0_10FileHandleExPvj"   // (size_t *read, handle, s64 offset, void *buffer, size_t size)
+HLE_FUNC("forge_fs_openFile", f_fs_open) {  // (const char *path, ForgeOpenMode mode, u32 *out): the modes are nn::fs's
+    const uint32_t path = ARG(0), mode = ARG(1), out = ARG(2), sp = c->r[13], fn = gsym(FS_OPEN);
+    if (!fn || !kernel_mapped(out, 4)) { RET(0); return; }
+    c->r[13] = (sp - 16) & ~7u;
+    const uint32_t handle = c->r[13];
+    const uint32_t r = gcall(c, fn, handle, path, mode, 0);
+    if (!r) ST32(out, LD32(handle));
+    c->r[13] = sp;
+    RET(r == 0);
+}
+HLE_FUNC("forge_fs_getFileSize", f_fs_size) {  // (u32 handle, s64 *out)
+    const uint32_t fn = gsym(FS_SIZE);
+    if (!fn || !kernel_mapped(ARG(1), 8)) { RET(0); return; }
+    RET(gcall(c, fn, ARG(1), ARG(0), 0, 0) == 0);
+}
+HLE_FUNC("forge_fs_readFile", f_fs_read) {  // (u32 handle, s64 offset in r2:r3, void *buffer and size_t size on the stack)
+    static uint32_t read_n;  // (the second form's count: a word of guest memory)
+    uint32_t fn = loader_find_symbol(FS_READ);
+    if (fn) {  // (the same arguments, where the plugin put them: the call goes on with them)
+        guest_call(c, fn);
+        RET(c->r[0] == 0);
+        return;
+    }
+    if (!(fn = gsym(FS_READ_N))) { RET(0); return; }
+    if (!read_n) read_n = hle_alloc(4);
+    c->r[1] = c->r[0], c->r[0] = read_n;  // (the count first; the offset, the buffer and the size stay where they are)
+    guest_call(c, fn);
+    RET(c->r[0] == 0);
+}
+HLE_FUNC("forge_fs_closeFile", f_fs_close) {  // (u32 handle)
+    gcall(c, gsym(FS_CLOSE), ARG(0), 0, 0, 0);
+}
+// (debug) MHGU_FORGE_FSTEST=<path>: once the plugins are up, the file read through Forge 2.0.0's functions above, as a
+// plugin would, and its size and first bytes logged (the test of those functions, with no plugin that uses them at hand)
+static void fs_test(Cpu *c) {
+    const char *path = getenv("MHGU_FORGE_FSTEST");
+    if (!path || !*path) return;
+    uint32_t keep[4], sp = c->r[13];
+    memcpy(keep, c->r, sizeof keep);
+    const uint32_t g = gstring(path), out = hle_alloc(16), buf = hle_alloc(64);
+    c->r[0] = g, c->r[1] = 1, c->r[2] = out;
+    f_fs_open(c);
+    const bool opened = c->r[0] != 0;
+    const uint32_t h = LD32(out);
+    int64_t size = -1;
+    bool read = false;
+    if (opened) {
+        c->r[0] = h, c->r[1] = out + 8;
+        f_fs_size(c);
+        if (c->r[0]) memcpy(&size, G2H(out + 8), 8);
+        c->r[13] = (sp - 16) & ~7u;  // (the read's stack arguments: the buffer, the size)
+        ST32(c->r[13], buf), ST32(c->r[13] + 4, 16);
+        c->r[0] = h, c->r[1] = 0, c->r[2] = 0, c->r[3] = 0;
+        f_fs_read(c);
+        read = c->r[0] != 0;
+        c->r[13] = sp;
+        c->r[0] = h;
+        f_fs_close(c);
+    }
+    char hex[40] = "";
+    for (int i = 0; read && i < 16; i++) snprintf(hex + 2 * i, 3, "%02x", LD8(buf + (uint32_t)i));
+    LOG("[forge] fs test %s: open %s, size %lld, read %s %s\n", path, opened ? "ok" : "failed", (long long)size,
+        read ? "ok" : "failed", hex);
+    c->r[13] = sp;
+    memcpy(c->r, keep, sizeof keep);
+}
+
 // ------------------------------------------------------------------ nn::os wrappers (same arguments as the SDK's)
 #define FORWARD(name, sym, fn)                         \
     HLE_FUNC(name, fn) {                               \
@@ -1009,6 +1089,64 @@ HLE_FUNC("forge_input_isCtrlDown", f_ctrl) { RET(key(keys_now, SDL_SCANCODE_LCTR
 HLE_FUNC("forge_input_isAltDown", f_alt) { RET(key(keys_now, SDL_SCANCODE_LALT) || key(keys_now, SDL_SCANCODE_RALT)); }
 HLE_FUNC("forge_graphics_isMenuVisible", f_gfx_menu_visible) { RET(overlay_menu_open()); }
 
+// ------------------------------------------------------------------ Forge 2.0.0: textures, the swap chain, NVN
+// forge_graphics_registerTexture(texture, view): on the console an NVN texture put in the ImGui backend's descriptor pool
+// for ImGui::Image. This port's overlay draws with the host's GPU, apart from the game's NVN: no texture can be lent to it
+// yet, so the answer is 0 (no texture), as Forge's when its pool is full; the plugin's own drawing goes on
+HLE_FUNC("forge_graphics_registerTexture", f_gfx_register_texture) {
+    static bool said;
+    if (!said) said = true, flog(2, "forge_graphics_registerTexture: this port's overlay can't show an NVN texture yet (0 returned)");
+    c->r[0] = c->r[1] = 0;
+}
+HLE_FUNC("forge_graphics_unregisterTexture", f_gfx_unregister_texture) { (void)c; }
+// forge_graphics_getSwapChainTextures(size_t *count): the window's textures (NVNtexture pointers), as the game gave them
+// to its window (runtime/nvn/objects.c forge_nvn_window); NULL and 0 before it has one
+static uint32_t swap_textures;  // (a guest copy of the window's list: 8 pointers)
+static int swap_count;
+void forge_nvn_window(const uint32_t *textures, int n) {
+    if (n > 8) n = 8;
+    if (!swap_textures) swap_textures = hle_alloc(8 * 4);
+    for (int i = 0; i < n; i++) ST32(swap_textures + 4u * (uint32_t)i, textures[i]);
+    swap_count = n;
+}
+HLE_FUNC("forge_graphics_getSwapChainTextures", f_gfx_swap_textures) {
+    if (ARG(0) && kernel_mapped(ARG(0), 4)) ST32(ARG(0), swap_count);
+    RET(swap_count ? swap_textures : 0);
+}
+// The plugins' NVN entry points (Forge's customQueuePresentTexture and Graphics::initialize), at the game's
+// nvnQueuePresentTexture before the picture goes out: the first time, forge_onNvnInit(nvnDeviceGetProcAddress, the
+// device, the queue) and forge_onNvnReady; every time, forge_onNvnRender(window, index) - a plugin may draw into the
+// window's texture with the game's NVN, which is this port's (runtime/nvn). r0-r3 of c are kept
+static bool plugins_started;  // (sApp::run initialized them: the NVN entry points may be called)
+static uint32_t nvn_device;
+void forge_nvn_device(uint32_t device) {
+    if (!nvn_device) nvn_device = device;
+}
+void forge_nvn_present(Cpu *c, uint32_t queue, uint32_t window, int index) {
+    if (!plugins_started) return;
+    bool any = false;
+    for (int i = 0; i < nplugins; i++)
+        any |= plugins[i].active && (plugins[i].on_nvn_init || plugins[i].on_nvn_ready || plugins[i].on_nvn_render);
+    if (!any) return;
+    uint32_t keep[4];
+    memcpy(keep, c->r, sizeof keep);
+    static bool ready;
+    if (!ready) {
+        ready = true;
+        const uint32_t gpa = hle_register("nvnDeviceGetProcAddress", hle_lookup_impl("nvnDeviceGetProcAddress"));
+        for (int i = 0; i < nplugins; i++)
+            if (plugins[i].active && plugins[i].on_nvn_init) {
+                flog(0, "NVN init for plugin app:/nativeNX/plugins/%s", plugins[i].name);
+                gcall(c, plugins[i].on_nvn_init, gpa, nvn_device, queue, 0);
+            }
+        for (int i = 0; i < nplugins; i++)
+            if (plugins[i].active && plugins[i].on_nvn_ready) gcall(c, plugins[i].on_nvn_ready, 0, 0, 0, 0);
+    }
+    for (int i = 0; i < nplugins; i++)
+        if (plugins[i].active && plugins[i].on_nvn_render) gcall(c, plugins[i].on_nvn_render, window, (uint32_t)index, 0, 0);
+    memcpy(c->r, keep, sizeof keep);
+}
+
 // ------------------------------------------------------------------ sockets
 // forge_socket_*: Forge's thin wrappers of nn::socket (a Socket is {int fd}, returned in r0), on the port's own
 // nn::socket: the virtual network of runtime/net/vsock.c, which carries the game's local play and nothing else. Calls
@@ -1102,6 +1240,7 @@ void forge_plugins_imgui(Cpu *c, int which, uint32_t a0, uint32_t a1, uint32_t a
         if (plugins[i].active && plugins[i].on_imgui[which]) gcall(c, plugins[i].on_imgui[which], a0, a1, a2, 0);
 }
 
+const char *forge_version(void) { return FORGE_VERSION_STRING; }
 bool forge_plugins_have(int which) {
     for (int i = 0; i < nplugins; i++)
         if (plugins[i].active && plugins[i].on_imgui[which]) return true;
@@ -1188,6 +1327,8 @@ static void app_run(Cpu *c) {
             gcall(c, p->on_init, 0, 0, 0, 0);
         }
     }
+    plugins_started = true;
+    fs_test(c);
     memcpy(c->r, args, sizeof args);
     fnhook_call_original(c, text_addr(OFF_APP_RUN));
 }
@@ -1429,7 +1570,11 @@ void forge_init(void) {
         if (d) closedir(d);
     }
     str_savedata = gstring("savedata");
-    uint32_t at = PLUGIN_BASE;
+    uint32_t at = PLUGIN_BASE, first_used = 0, first_end = PLUGIN_END;
+    bool second = false;  // (1.1: the first region full - the next plugins in PLUGIN2_BASE..PLUGIN2_END, rt.h)
+    const char *first_kib = getenv("MHGU_FORGE_FIRST_KIB");  // ((debug) the first region smaller: the second one's test)
+    if (first_kib && atoi(first_kib) > 0 && (uint32_t)atoi(first_kib) < (PLUGIN_END - PLUGIN_BASE) >> 10)
+        first_end = PLUGIN_BASE + ((uint32_t)atoi(first_kib) << 10);
     for (int i = 0; i < nf; i++) {
         size_t len;
         uint8_t *data = read_all(found[i], &len);
@@ -1437,12 +1582,18 @@ void forge_init(void) {
         uint32_t bss = 0;
         if (data && len >= 0x3C) memcpy(&bss, data + 0x38, 4);
         // (the image, its bss and the 64 KiB alignment of the next one; the trampolines and stubs have their own regions)
-        bool room = data && (uint64_t)at + len + bss + 0x10000 <= PLUGIN_END;
+        const uint64_t need = (uint64_t)len + bss + 0x10000;
+        if (data && !second && at + need > first_end) {
+            second = true, first_used = at - PLUGIN_BASE, at = PLUGIN2_BASE;
+            LOG("[forge] the plugin region's %u KiB are full: %s and the next ones go in the second one (%u KiB)\n",
+                (first_end - PLUGIN_BASE) >> 10, name, (PLUGIN2_END - PLUGIN2_BASE) >> 10);
+        }
+        bool room = data && at + need <= (second ? PLUGIN2_END : first_end);
         Module *m = room ? loader_load_nro(name, data, len, at) : NULL;
         free(data);
         if (!m) {
             if (!data) flog(3, "Failed to read plugin file app:/nativeNX/plugins/%s (%s)", name, found[i]);
-            else if (!room) flog(3, "%s: skipped, no room left in the plugin memory region (%s)", name, found[i]);
+            else if (!room) flog(3, "%s: skipped, no room left in the plugin memory regions (%s)", name, found[i]);
             else flog(3, "Failed to load plugin app:/nativeNX/plugins/%s: not a plugin this port can load (%s)", name, found[i]);
             continue;
         }
@@ -1455,6 +1606,9 @@ void forge_init(void) {
         p->on_imgui[FORGE_IMGUI_INIT] = loader_module_symbol(m, "forge_onImGuiInit");
         p->on_imgui[FORGE_IMGUI_RENDER] = loader_module_symbol(m, "forge_onImGuiRender");
         p->on_imgui[FORGE_IMGUI_FREE_RENDER] = loader_module_symbol(m, "forge_onImGuiFreeRender");
+        p->on_nvn_init = loader_module_symbol(m, "forge_onNvnInit");
+        p->on_nvn_ready = loader_module_symbol(m, "forge_onNvnReady");
+        p->on_nvn_render = loader_module_symbol(m, "forge_onNvnRender");
         interp_add_range(m->base + m->text_off, m->base + m->text_off + m->text_size);
         kernel_map_region(m->base + m->text_off, m->ro_off - m->text_off, 3, 5);
         kernel_map_region(m->base + m->ro_off, m->data_off - m->ro_off, 3, 1);
@@ -1463,6 +1617,10 @@ void forge_init(void) {
         LOG("[forge] plugin %s (%s)\n", name, found[i]);
         at = (at + m->size + 0xFFFF) & ~0xFFFFu;
     }
+    if (nplugins)  // (1.1: what they take of their regions - each its image, its bss, 64 KiB aligned)
+        LOG("[forge] %d plugin(s) in %u KiB of the plugin region's %u KiB, %u KiB of the second's %u KiB\n", nplugins,
+            (second ? first_used : at - PLUGIN_BASE) >> 10, (PLUGIN_END - PLUGIN_BASE) >> 10, second ? (at - PLUGIN2_BASE) >> 10 : 0,
+            (PLUGIN2_END - PLUGIN2_BASE) >> 10);
     // Host settings need the overlay even when no Forge mods are installed.
     fnhook_set(text_addr(OFF_UPDATE), hle_register("forge:update", frame_update));
     overlay_start(layers, nl);

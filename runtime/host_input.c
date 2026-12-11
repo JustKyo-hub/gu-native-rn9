@@ -540,6 +540,11 @@ static void control_poll(void) {
                 textinput_type(t);
                 continue;
             }
+            if (!strcmp(cmd, "view")) {  // view <n>: the settings menu opened at a view (SETTINGS_VIEW_*: 4 the chat), as the chat button does
+                if (!overlay_menu_open()) overlay_toggle_settings();
+                settings_panel_request_view(atoi(arg));
+                continue;
+            }
             if (!strcmp(cmd, "sdlquit")) { // Same path as the window close button / Alt+F4 (runtime tests).
                 SDL_Event event = {0}; event.type = SDL_EVENT_QUIT; SDL_PushEvent(&event);
                 continue;

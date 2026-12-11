@@ -286,6 +286,9 @@ typedef struct {
                               // name in CONFIG_DEFAULT_VALUES) drawn. A file without it takes Bloom's (config.c g_dof_set)
     int weapon_tree_reveal;   // [Hunting Aids] WeaponTreeReveal (v11, D4): the weapon tree's whole line named instead of the next
                               // step as "?" (weapon_tree_view.h Build's reveal, weapon_tree_ui.cpp); 0 (the default) off
+    int mods_warning;         // (1.1) [Multiplayer] ModsWarning: before the game first reaches a hub server in a session, a
+                              // card names the mods and cheats on and can turn the cheats off (settings_panel.cpp); never
+                              // a block. On by default: CONFIG_DEFAULT_VALUES names it (.mods_warning), after the others
 } Config;
 // [Performance] LowEndHUD: Screen, the HUD at the screen's size up to 720 lines or twice the 3D picture's (as before); 720,
 // at most 720 lines; With3D, in the 3D picture itself, as without Low-end mode (no picture at the HUD's size, nothing to

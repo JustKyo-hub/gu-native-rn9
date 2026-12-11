@@ -108,16 +108,56 @@ void chat_key_rows(std::vector<Row> &r) {
                        "Global, como una línea que se usa con un toque. Con el mismo servidor y clave, se ven las salas entre "
                        "ustedes. Genera una clave en la fila de la clave.");
 }
-// A key from a line of the chat: in the draft (Save keeps it), on the Multiplayer page
+// A key from a line of the chat (1.1: one tap): the key and its hub server saved at once - live, the game's next search in
+// the Gathering Hall lists the hubs with it - and the same in the menu's draft, so a Save later keeps them. Not saved (the
+// file can't be written): in the draft, on the Multiplayer page, as before (Save keeps it)
 void chat_use_share(const chat::Line &l) {
     if (l.share != chat::SHARE_KEY) return;
-    SDL_strlcpy(s.draft.ldn_key, l.share_b.c_str(), sizeof s.draft.ldn_key);
-    if (!l.share_a.empty()) SDL_strlcpy(s.draft.ldn_server, l.share_a.c_str(), sizeof s.draft.ldn_server);
+    Config c = config_editable();
+    SDL_strlcpy(c.ldn_key, l.share_b.c_str(), sizeof c.ldn_key);
+    if (!l.share_a.empty()) SDL_strlcpy(c.ldn_server, l.share_a.c_str(), sizeof c.ldn_server);
+    char error[512];
+    for (Config *x : {&s.draft, &s.saved}) {
+        SDL_strlcpy(x->ldn_key, c.ldn_key, sizeof x->ldn_key);
+        SDL_strlcpy(x->ldn_server, c.ldn_server, sizeof x->ldn_server);
+    }
+    if (config_save(&c, error, sizeof error)) {
+        fprintf(stderr, "[settings] a matchmaking key from the chat was saved (hub server %s)\n", c.ldn_server[0] ? c.ldn_server : "the default");
+        overlay_notice(cs("Matchmaking key", "Clave de emparejamiento"),
+                       cs("Set from the chat and saved. In the game, search for hubs at the Gathering Hall: the ones with this key show.",
+                          "Puesta desde el chat y guardada. En el juego, busca salas en el Salón de reuniones: salen las que tienen esta clave."));
+        return;
+    }
+    fprintf(stderr, "[settings] a matchmaking key from the chat could not be saved: %s\n", error);
+    for (int i = 0; i < g_nsettings; i++)  // (which one: the menu's Save stops on it too)
+        if (!config_valid(&g_settings[i], &c)) {
+            fprintf(stderr, "[settings] (the setting not valid: [%s] %s)\n", g_settings[i].section, g_settings[i].key);
+            break;
+        }
+    SDL_strlcpy(s.saved.ldn_key, config_editable().ldn_key, sizeof s.saved.ldn_key);  // (the draft keeps it: Save)
+    SDL_strlcpy(s.saved.ldn_server, config_editable().ldn_server, sizeof s.saved.ldn_server);
     first_page(3);  // (Multiplayer: page_ids)
     focus("key");
     overlay_notice(cs("Matchmaking key", "Clave de emparejamiento"),
                    cs("Set from the chat: Save to keep it. Then the hubs with this key show in the game's search.",
                       "Puesta desde el chat: Guarda para conservarla. Así las salas con esta clave salen en la búsqueda del juego."));
+}
+// (1.1) From the chat itself: invite to your hubs - the hub server and the matchmaking key as saved, sent to a friend online,
+// General or Global as a line they use with one tap; then the game's search shows them your hubs. Without a key every hub
+// on the server shows to everyone: nothing to share
+void chat_invite_row(std::vector<Row> &r) {
+    const std::string key = s.saved.ldn_key;
+    char server[sizeof s.saved.ldn_server];
+    const std::string at = ldn_server_name(s.saved.ldn_server, server, sizeof server) ? std::string(server) : std::string();
+    action(r, "chat.invite", cs("Invite to your hubs", "Invitar a tus salas"), [key, at]() { chat_share(chat::SHARE_KEY, at, key); },
+           !key.empty() && !at.empty());
+    r.back().help = !key.empty() && !at.empty()
+                        ? cs("Sends your hub server and matchmaking key to a friend online, or to General or Global, as a line they "
+                             "use with one tap: then your hubs show in their game's search.",
+                             "Manda tu servidor de salas y tu clave de emparejamiento a un amigo en línea, o a General o Global, "
+                             "como una línea que se usa con un toque: así tus salas salen en la búsqueda de su juego.")
+                        : cs("First generate a matchmaking key in Multiplayer (and Save): with it, only those you invite see your hubs.",
+                             "Primero genera una clave de emparejamiento en Multijugador (y Guarda): con ella, solo los que invitas ven tus salas.");
 }
 
 // The hub's chat: a switch of its own, off as it comes (1.0). On, the hub's lines come here and over the game, and in a
@@ -351,11 +391,11 @@ void chat_page_rows(std::vector<Row> &r) {
         Row &n = r.back();
         if (!l.system) {
             n.who = l.mine ? std::string(cs("You", "Tú")) : l.name;
-            if (g_chat == chat::GLOBAL && !l.game.empty()) n.who += l.game == "mh4u" ? "  (MH4U)" : "  (MHGU)";
+            if (g_chat == chat::GLOBAL && !chat::game_title(l.game).empty()) n.who += "  (" + chat::game_title(l.game) + ")";
             n.who_mine = l.mine;
             n.who_ink = l.mine ? 0 : chat::name_ink(l.name);  // (1.0.2: each name its own colour, as beside the button)
         }
-        if (l.share == chat::SHARE_KEY && !l.mine) {
+        if (chat::share_usable(l)) {  // (1.1: of this game only)
             chat::Line copy = l;
             action(r, "chat.use." + std::to_string(l.serial), cs("Use this key", "Usar esta clave"), [copy]() { chat_use_share(copy); });
         }
@@ -415,6 +455,7 @@ void chat_page_rows(std::vector<Row> &r) {
         for (const chat::Person &p : people) on += p.is_friend && p.online;
         r.back().value = fmt("%d %s", on, cs("online", "en línea"));
     }
+    chat_invite_row(r);  // (1.1: invite from the chat)
     header(r, "chat.options", cs("Options", "Opciones"));
     add_choice(r, "chat.overlay", cs("Lines over the game", "Líneas sobre el juego"), chat::overlay(),
                {cs("Off", "Apagado"), cs("Hub and friends", "Sala y amigos"), cs("All", "Todos")},
@@ -546,7 +587,7 @@ void chat_typing_rows(std::vector<Row> &r) {
         Row &n = r.back();
         if (!l.system) {
             n.who = l.mine ? std::string(cs("You", "Tú")) : l.name;
-            if (g_chat == chat::GLOBAL && !l.game.empty()) n.who += l.game == "mh4u" ? "  (MH4U)" : "  (MHGU)";
+            if (g_chat == chat::GLOBAL && !chat::game_title(l.game).empty()) n.who += "  (" + chat::game_title(l.game) + ")";
             n.who_mine = l.mine;
             n.who_ink = l.mine ? 0 : chat::name_ink(l.name);
         }
@@ -615,7 +656,7 @@ void friends_page_rows(std::vector<Row> &r) {
         else if (!p.mutual) row.value = cs("waiting for them to add you", "esperando que te agregue");
         else if (p.online) row.value = p.in_hub ? cs("online, in a hub", "en línea, en una sala") : cs("online", "en línea");
         else row.value = p.seen ? std::string(cs("seen ", "visto ")) + chat::ago(p.seen) : std::string(cs("offline", "desconectado"));
-        if (p.online && p.mutual) row.value += p.game == "mh4u" ? " (MH4U)" : p.game == "mhgu" ? " (MHGU)" : "";
+        if (p.online && p.mutual && !chat::game_title(p.game).empty()) row.value += " (" + chat::game_title(p.game) + ")";
         row.help = std::string(cs("Friend code: ", "Código de amigo: ")) + chatc::show_code(p.code);
         row.menu = true;
         Row copy = row;

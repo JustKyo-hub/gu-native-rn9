@@ -31,7 +31,7 @@
 #define FORGE_TRAMP   0x04C00000u   // trampolines to hooked functions' original code (dispatch.c runs them)
 #define FORGE_STUBS   0x04D00000u   // ARM stubs Forge writes (interpreted)
 #define FORGE_END     0x04E00000u
-#define HLE_HEAP      0x04E00000u   // guest-visible memory owned by host code (to CODE_END; its peak is logged by 8 MB)
+#define HLE_HEAP      0x04E00000u   // guest-visible memory owned by host code (to CODE_END; its use is logged every 4 MiB)
 #define HLE_HEAP_SIZE 0x03200000u
 #define CODE_END      0x08000000u
 #define HEAP_BASE     0x08000000u   // svcSetHeapSize
@@ -40,6 +40,10 @@
 #define ALIAS_SIZE    0x28000000u
 #define STACK_BASE    0xD0000000u   // stack region (main thread stack, mapped thread stacks)
 #define STACK_SIZE    0x20000000u
+// (1.1) Forge plugins that no longer fit PLUGIN_BASE..PLUGIN_END (a moveset plugin takes about 3 MiB): 64 MiB more, above
+// the stacks, where nothing else is; the game never looks there (runtime/forge.c)
+#define PLUGIN2_BASE  0xF0000000u
+#define PLUGIN2_END   0xF4000000u
 #define GUEST_SPACE   0x100000000ull
 
 // ---- loader.c

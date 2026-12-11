@@ -145,6 +145,7 @@ extern "C" void chat_port_init(void) {
     p.default_name = hunter_name;
     p.log = chat_log;
     chat::init(p);
+    chat::test_shares(getenv("MHGU_TEST_CHAT_SHARE"));  // (tests)
     chat::OverlayPort o;
     o.controls_shown = []() { return touch_drawn(); };
     // (1.0.2, after tabarong's floating chat: with the chat window afloat the button stays, and a tap on it closes the

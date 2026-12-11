@@ -370,7 +370,7 @@ and the PC with **Export save** and **Import save** (see [Move a save between An
 
 - **Cheats:** `.txt` files in Atmosphere's format, for version 1.4.0 (its build id is `FB08F1D20FD1204F`). Under the gear, **Mods & Cheats**, **Cheats**, **Add cheats**, pick the file, and turn each one on in that same page. They start off.
 - **Mods:** a mod's folder with `romfs` or `exefs` in it, or a `.zip` of that folder. Under the gear, **Mods & Cheats**, **Mods**, **Add a mod**. Then order them and turn them on in that page.
-- **Forge plugins' settings without a keyboard:** when a mod brings Forge plugins, **Forge menu (plugins)** shows under the gear, **Mods & Cheats**. It opens Forge's menu, bigger and scrolled with a finger; its x or the Back key closes it, and a text field brings up the phone's keyboard. Plugins are other people's work: you use them at your own risk.
+- **Forge plugins' settings without a keyboard:** when a mod brings Forge plugins, **Forge menu (plugins)** shows under the gear, **Mods & Cheats**. It opens Forge's menu, bigger and scrolled with a finger; its x or the Back key closes it, and a text field brings up the phone's keyboard. Plugins made for Forge 2.0 work, and those made for 1.x too. Plugins are other people's work: you use them at your own risk.
 - You can also copy them yourself into your game folder, into `cheats` and `mods` folders beside `exefs` and `romfs`. The game reads them at start.
 - Cheats and mods that change the game's code work, but that part of the game runs slower. Use cheats online only if everyone in the hub agrees.
 - **HD texture packs** are mods too: the ones made for the emulators, which replace the game's own `.tex` files in a `romfs` folder, load as they are. Their textures take the phone's memory as they are drawn: on a phone with little RAM a big pack can close the game. The log says how many textures each mod has and how big they are. No pack comes with this app.
@@ -391,12 +391,15 @@ in the same hubs.
      of 32 letters and digits on the device, without asking any server, and copies it. Tap **Save**.
    - Share the key: **Share it in the chat** sends it, with the hub server, to a friend online or to General or Global (see
      [Chat and friends](#chat-and-friends)). Or paste it to your friends wherever you talk.
-   - Each friend taps **Use this key** on that chat line, then **Save**.
+   - Each friend taps **Use this key** on that chat line: it is saved at once. You can also invite from the chat itself:
+     the chat's options (the gear), **Invite to your hubs**.
    - Everyone needs the same hub server and the same key.
 3. In the game, go to town, tap **ZL** and choose **Connect**. The host chooses **Create Hub** and confirms with **X**; the
    others choose **Search Hubs** and pick that hub.
 4. The first time you play online, a notice names the server the game connects to: like any server on the internet, it sees
-   your IP address.
+   your IP address. With mods or cheats on, the first time the game reaches the hub server in a session another notice
+   names them (the other hunters see what they change) and can turn the cheats off right there; it never stops you from
+   playing online (**Multiplayer**, **Warn about mods**: Off, and it doesn't show).
 5. In the hub, post a quest at the counter, or join one posted there.
 
 The app helps along the way: until you have been in a hub, a hint with these steps shows when you are in the Hub without
@@ -487,8 +490,8 @@ The **Chat** page opens as a chat window over the game, smaller and see-through,
 tab for each chat there is now (Hub, General, Global, Friends), each with the lines you haven't read (under **Friends** the
 arrows go from friend to friend), the gear opens the chat's options (the switches, **Friends**, the lines
 over the game, the chat button...) and X closes it; under it the text to say and **Send**, and the lines, the newest
-first, each on a dark strip so it reads over grass or snow. Drag its top to move it and its bottom right corner to make
-it larger or smaller; it stays where you leave it (the chat's options: **Chat window back in its place**). While your
+first, each on a dark strip so it reads over grass or snow. Drag its top to move it and either bottom corner (each a
+thumb's room) to make it larger or smaller; it stays where you leave it (the chat's options: **Chat window back in its place**). While your
 phone's keyboard is up, the window goes to the top of the screen and is as tall as the keyboard leaves: the text,
 **Send** and the last lines stay in sight. The chat button is moved and sized in **Customize controls and HUD**, like
 any button, and kept with the control profile.

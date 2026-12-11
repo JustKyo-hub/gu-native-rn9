@@ -103,11 +103,12 @@ uint32_t hle_alloc(uint32_t size) {
     uint32_t a = hle_next;
     hle_next += (size + 63) & ~63u;
     if (hle_next > HLE_HEAP + HLE_HEAP_SIZE) FATAL("HLE heap exhausted (%u MB)\n", HLE_HEAP_SIZE >> 20);
-    // (its peak by 8 MB: 1.1 gave 14 MB of it to the plugins' region, runtime/rt.h)
-    static uint32_t told;
-    if ((hle_next - HLE_HEAP) >> 23 > told) {
-        told = (hle_next - HLE_HEAP) >> 23;
-        LOG("[hle] the host's guest memory reached %u MB of %u\n", told * 8, HLE_HEAP_SIZE >> 20);
+    // (1.1: its use in the log at every 4 MiB - 14 MB of it went to the plugins' first region, runtime/rt.h, and Forge
+    // plugins' ImGui copies live here too)
+    static uint32_t said;
+    if ((hle_next - HLE_HEAP) >> 22 > said) {
+        said = (hle_next - HLE_HEAP) >> 22;
+        LOG("[hle] the HLE heap: %u MiB used of %u\n", (hle_next - HLE_HEAP) >> 20, HLE_HEAP_SIZE >> 20);
     }
     pthread_mutex_unlock(&m);
     plat_commit(GUEST_BASE + a, size);

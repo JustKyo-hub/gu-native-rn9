@@ -4169,9 +4169,18 @@ void rows_multiplayer_10(std::vector<Row> &r) {
     server_row(r);
     key_row(r);
     hub_check(r);
+    // (1.1) the notice about mods on, before going online (the card's, mods_frame)
+    add_bool(r, "mods.warn", en_es("Warn about mods", "Avisar de los mods"), &s.draft.mods_warning);
+    r.back().help = en_es("Once a session, as the game first reaches the hub server, a notice names the mods and cheats on (the "
+                          "other hunters in the hub see what they change) and can turn the cheats off at once. It never stops "
+                          "you from going online.",
+                          "Una vez por sesión, cuando el juego llega por primera vez al servidor de salas, un aviso nombra los "
+                          "mods y trucos activos (los demás cazadores de la sala ven lo que cambian) y puede apagar los trucos "
+                          "ahí mismo. Nunca te impide entrar en línea.");
 }
 void reset_multiplayer_10() {
     Config f = config_defaults(), &c = s.draft;
+    c.mods_warning = f.mods_warning;
     SDL_strlcpy(c.ldn_server, f.ldn_server, sizeof c.ldn_server);
     SDL_strlcpy(c.ldn_key, f.ldn_key, sizeof c.ldn_key);
 }
@@ -6601,7 +6610,7 @@ float chat_solid(int which) { return chat::opacity(which) / 100.f; }
 // (the window's background: the chat's options page at least as solid as the window came, so it reads whatever it is set to)
 float chat_window_solid() { return chat_options() ? std::max(.6f, chat_solid(chat::OPACITY_WINDOW)) : chat_solid(chat::OPACITY_WINDOW); }  // (1.0.2: the chat's options, 0 to 1)
 struct ChatDrag {
-    int mode = 0;            // 1: moved by its header, 2: sized by its corner
+    int mode = 0;            // 1: moved by its header, 2: sized by its right corner, 3: by its left one
     ImVec2 grab, pos, size;  // where the finger landed, and the window then
     ImVec2 now_pos, now_size;
     bool moved = false;
@@ -6670,34 +6679,51 @@ void chat_window_rect(const ImGuiViewport *vp, ImVec2 *at, ImVec2 *size) {
         size->y = std::max(H * .2f, keyboard_top(vp) - vp->WorkPos.y - H * .01f);
     }
 }
-// Its header (but its buttons) moves it, its corner sizes it: where the finger has it until it lets go, then kept. The
-// corner's grip drawn as three short rules, as a window's
+// Its header (but its buttons) moves it, either bottom corner sizes it (1.1: both corners, each a thumb's square - CHAT_GRIP
+// of the screen's height at least - where a press is the grip's, not a tap of the row or a drag of the lines under it): where
+// the finger has it until it lets go, then kept. Each corner's grip drawn as three short rules, as a window's; the left one
+// keeps the window's right edge where it was
+const float CHAT_GRIP = .12f;
 void chat_window_handles(ImGuiWindow *win, const ImGuiViewport *vp, const ImRect &header, float frame, float line, const Look &k,
                          bool busy) {
     ImDrawList *dl = win->DrawList;
-    const float H = vp->WorkSize.y, g = std::max(.05f * H, line * 10);
-    const ImVec2 c(win->Pos.x + win->Size.x - frame - line, win->Pos.y + win->Size.y - frame - line);
-    const ImRect corner(c.x - g * 1.25f, c.y - g * 1.25f, c.x + frame + line, c.y + frame + line);  // (a thumb's room)
-    chat_claim(corner);  // (afloat: the grip is the window's)
+    const float H = vp->WorkSize.y, g = std::max(.065f * H, line * 12), t = std::max(CHAT_GRIP * H, g * 1.6f);
+    const float x0 = win->Pos.x, x1 = win->Pos.x + win->Size.x, y1 = win->Pos.y + win->Size.y, in = frame + line;
+    const ImRect right(x1 - t, y1 - t, x1 + frame, y1 + frame), left(x0 - frame, y1 - t, x0 + t, y1 + frame);
+    chat_claim(right);  // (afloat: the grips are the window's)
+    chat_claim(left);
     ChatDrag &d = g_chat_drag;
     ImGuiIO &io = ImGui::GetIO();
     if (!d.mode && !busy && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        d.mode = corner.Contains(io.MousePos) ? 2 : header.Contains(io.MousePos) ? 1 : 0;
+        d.mode = right.Contains(io.MousePos) ? 2 : left.Contains(io.MousePos) ? 3 : header.Contains(io.MousePos) ? 1 : 0;
         d.grab = io.MousePos, d.pos = d.now_pos = win->Pos, d.size = d.now_size = win->Size, d.moved = false;
+        if (d.mode >= 2) {  // (a grip's press: the row under it not tapped, the lines not dragged)
+            ImGui::ClearActiveID();
+            s.swallow = true;
+            s.drag = Drag();
+        }
     }
+    const float rule = std::max(1.5f, line * .8f);
     for (int i = 1; i <= 3; i++) {
         const float q = g * i / 3.f;
-        dl->AddLine(ImVec2(c.x - q, c.y), ImVec2(c.x, c.y - q), d.mode == 2 ? k.glow : fade(k.rule, .85f), std::max(1.5f, line * .8f));
+        dl->AddLine(ImVec2(x1 - in - q, y1 - in), ImVec2(x1 - in, y1 - in - q), d.mode == 2 ? k.glow : fade(k.rule, .85f), rule);
+        dl->AddLine(ImVec2(x0 + in + q, y1 - in), ImVec2(x0 + in, y1 - in - q), d.mode == 3 ? k.glow : fade(k.rule, .85f), rule);
     }
     if (!d.mode)
         return;
     const ImVec2 by(io.MousePos.x - d.grab.x, io.MousePos.y - d.grab.y);
-    if (d.mode == 1)
+    if (d.mode == 1) {
         d.now_pos = ImVec2(d.pos.x + by.x, d.pos.y + by.y);
-    else
+    } else if (d.mode == 2) {
         d.now_size = ImVec2(d.size.x + by.x, d.size.y + by.y);
+    } else {  // (the left corner: wider to the left, the right edge where it was)
+        const float edge = d.pos.x + d.size.x;
+        const float w = std::clamp(d.size.x - by.x, std::min(vp->WorkSize.x, CHAT_MIN_W * H), std::max(1.f, edge - vp->WorkPos.x));
+        d.now_size = ImVec2(w, d.size.y + by.y);
+        d.now_pos = ImVec2(edge - w, d.pos.y);
+    }
     chat_window_fit(vp, &d.now_pos, &d.now_size);
-    d.moved |= by.x * by.x + by.y * by.y > .0001f * H * H;  // (a tap on the header or the grip alone: nothing kept)
+    d.moved |= by.x * by.x + by.y * by.y > .0001f * H * H;  // (a tap on the header or a grip alone: nothing kept)
     if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
         return;
     d.mode = 0;  // (let go: kept)
@@ -7452,7 +7478,7 @@ bool g_thanks_armed[IM_COUNTOF(THANKS_KEYS)];
 // over the game or the menu, and takes the input the same way. Closed, [Multiplayer] OnlineNoticeShown goes into the file
 // and what waited for it goes on (the game's search, which waits under it, finds the internet's hubs; a created hub is
 // listed; a check asks). MHGU_ONLINE_NOTICE=0 shows it once more in a test run, =1 never.
-enum class Card { Thanks, Online };
+enum class Card { Thanks, Online, Mods };
 std::atomic<Card> g_card{Card::Thanks};  // what the card open (or fading out) is
 std::atomic<bool> g_online_asked{false}, g_online_seen{false};
 std::mutex g_online_mu;
@@ -7529,6 +7555,111 @@ void online_then(const char *server, std::function<void()> fn) {
     g_online_then = std::move(fn);
 }
 bool thanks_fading(double now) { return g_thanks == Thanks::Done && g_thanks_shut >= 0 && now - g_thanks_shut < THANKS_OUT_S; }
+// (1.1) The same card, once a session, as the game first reaches a hub server (settings_panel_mods_online, from
+// runtime/net/ldn.c, after the notice about playing online): the mods the game loaded and the cheats on, by name - the
+// other hunters in the hub see what they change. Never a block: the game's search goes on under it. Two answers: Turn off
+// the cheats (every cheat but the master codes, at once, as the Cheats tab does) and Keep them; the mods load as the game
+// starts, so the card says where they are turned off (the Mods tab, for the next start). Nothing on, or [Multiplayer]
+// ModsWarning = Off (Multiplayer's Warn about mods): no card. The same in the MH4U, MH3U and MHXX ports, before a room is
+// joined or hosted
+std::atomic<bool> g_mods_asked{false}, g_mods_done{false};
+std::string g_mods_text;  // (what it says: the game's thread)
+bool g_mods_cheats = false;  // (cheats on: Turn off the cheats is offered)
+int g_mods_pick = 0, g_mods_buttons = 0;  // (the answer lit for the keys or a controller; how many there are)
+ImRect g_mods_rect[2];  // (the answers as last drawn: the mouse's and a finger's)
+std::string names_of(const std::vector<std::string> &v) {
+    std::string out;
+    for (size_t i = 0; i < v.size() && i < 3; i++) out += (i ? ", " : "") + v[i];
+    if (v.size() > 3) out += fmt(en_es(" and %d more", " y %d más"), (int)v.size() - 3);
+    return out;
+}
+// The card's text, false when nothing is on
+bool mods_on_text(std::string *text, bool *cheats) {
+    static ModEntry list[MODS_MAX];
+    std::vector<std::string> mods, on;
+    const int n = mods_installed(list, MODS_MAX);
+    for (int i = 0; i < n; i++)
+        if (mods_loaded(list[i].name)) mods.push_back(list[i].name);
+    for (int i = 0; i < cheats_count(); i++)
+        if (cheats_on(i) && !cheats_master(i) && !cheats_dropped(i)) on.push_back(cheats_name(i));
+    if (mods.empty() && on.empty())
+        return false;
+    *cheats = !on.empty();
+    std::string t;
+    if (!mods.empty()) t += fmt(en_es("Mods on (%d): %s. ", "Mods activos (%d): %s. "), (int)mods.size(), names_of(mods).c_str());
+    if (!on.empty()) t += fmt(en_es("Cheats on (%d): %s. ", "Trucos activos (%d): %s. "), (int)on.size(), names_of(on).c_str());
+    t += en_es("The other hunters in the hub see what they change. ", "Los demás cazadores de la sala ven lo que cambian. ");
+    if (!on.empty()) t += en_es("The cheats turn off here at once. ", "Los trucos se apagan acá mismo. ");
+    if (!mods.empty())
+        t += en_es("Mods load as the game starts: turn them off in the menu's Mods tab, for the next start. ",
+                   "Los mods se cargan al arrancar el juego: apágalos en la pestaña Mods del menú, para el próximo arranque. ");
+    t += en_es("(Multiplayer, Warn about mods: this notice off.)", "(Multijugador, Avisar de los mods: sin este aviso.)");
+    *text = t;
+    return true;
+}
+// Asked for: once nothing else is on the screen in its place (the credits, the thank-you, the notice about playing online)
+void mods_frame(double now) {
+    if (!g_mods_asked || g_mods_done || g_online_asked || g_thanks != Thanks::Done ||
+        (g_thanks_shut >= 0 && now - g_thanks_shut < THANKS_OUT_S) || g_credits_at < 0 || now - g_credits_at <= g_credits_shown)
+        return;
+    g_mods_asked = false;
+    g_mods_done = true;  // (once a session, whatever the answer)
+    std::string text;
+    bool cheats = false;
+    if (!config_editable().mods_warning || !mods_on_text(&text, &cheats)) {
+        fprintf(stderr, "[settings] going online: %s\n", config_editable().mods_warning ? "no mods or cheats on" : "ModsWarning = Off");
+        return;
+    }
+    g_mods_text = text, g_mods_cheats = cheats, g_mods_pick = 0, g_mods_buttons = 0;
+    g_card = Card::Mods;
+    g_thanks = Thanks::Open;
+    g_thanks_at = now, g_thanks_shut = -1, g_thanks_arm = 1.0;
+    memset(g_thanks_armed, 0, sizeof g_thanks_armed);
+    fprintf(stderr, "[settings] the notice about mods before going online is open: %s\n", text.c_str());
+}
+// Its answer this frame: the answer's index (0 Turn off the cheats, 1 Keep them; with no cheats on, 0 Continue), or -1.
+// A press of the mouse or a finger lets go on an answer; the arrows or the d-pad light one, Enter / A takes it, Escape /
+// B / Back keeps them. Then every input of the frame is its own, as the thank-you's
+int mods_input(double t) {
+    const ImGuiIO &io = ImGui::GetIO();
+    const bool armed = t >= g_thanks_arm;
+    const int last = std::max(0, g_mods_buttons - 1);
+    int answer = -1;
+    if (armed && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+        for (int i = 0; i < g_mods_buttons; i++)
+            if (g_mods_rect[i].Contains(io.MousePos)) answer = i;
+    for (ImGuiKey k : {ImGuiKey_LeftArrow, ImGuiKey_UpArrow, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickLeft})
+        if (ImGui::IsKeyPressed(k, false)) g_mods_pick = 0;
+    for (ImGuiKey k : {ImGuiKey_RightArrow, ImGuiKey_DownArrow, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickRight})
+        if (ImGui::IsKeyPressed(k, false)) g_mods_pick = last;
+    if (armed) {
+        for (ImGuiKey k : {ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_Space, ImGuiKey_GamepadFaceDown})
+            if (ImGui::IsKeyPressed(k, false)) answer = std::min(g_mods_pick, last);
+        for (ImGuiKey k : {ImGuiKey_Escape, ImGuiKey_AppBack, ImGuiKey_GamepadFaceRight})
+            if (ImGui::IsKeyPressed(k, false)) answer = last;
+    }
+    for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; k++)
+        ImGui::SetKeyOwner((ImGuiKey)k, THANKS_OWNER, ImGuiInputFlags_LockThisFrame);
+    ImGuiContext &g = *ImGui::GetCurrentContext();
+    g.HoveredWindow = g.HoveredWindowUnderMovingWindow = nullptr;
+    g.IO.InputQueueCharacters.resize(0);
+    return answer;
+}
+// Turn off the cheats: every one but the master codes, at once (the game's next frame), kept so in cheats/_off.txt
+void mods_cheats_off() {
+    const int n = cheats_count();
+    std::vector<char> keep(n > 0 ? n : 1, 0);
+    for (int i = 0; i < n; i++) keep[i] = cheats_master(i) && cheats_on(i);
+    std::unique_ptr<bool[]> on(new bool[n > 0 ? n : 1]);
+    for (int i = 0; i < n; i++) on[i] = keep[i] != 0;
+    char error[256] = "";
+    const bool ok = cheats_set(on.get(), n, error, sizeof error);
+    fprintf(stderr, "[settings] going online: the cheats turned off (%s)\n", ok ? "done" : error);
+    overlay_notice(en_es("Cheats off", "Trucos apagados"),
+                   ok ? en_es("Every cheat is off now. Mods & Cheats turns them on again.",
+                              "Todos los trucos están apagados. Se vuelven a activar en Mods y trucos.")
+                      : error);
+}
 // [Application] ThanksShown into the file as it closes, with the settings as saved (those being edited in the menu are
 // saved or not later, as the player chooses): no Save needed, the rest of the file as it was
 void thanks_seen() {
@@ -7588,13 +7719,22 @@ void draw_thanks(float a, bool live, bool armed) {
     ImFont *font = ImGui::GetFont();
     const ImGuiIO &io = ImGui::GetIO();
     const bool online = g_card == Card::Online;  // (the notice about playing online: no signature)
+    const bool mods = g_card == Card::Mods;      // (1.1: the notice about mods on, before going online: two answers)
     std::string said;
     if (online) {
         std::lock_guard<std::mutex> l(g_online_mu);
         said = fmt(ONLINE_TEXT, g_online_server.c_str());
     }
-    const char *title = tr(online ? "Playing online" : "Thank you"), *text = online ? said.c_str() : tr(THANKS_TEXT);
-    const char *go = tr("Continue"), *name = "khorne-hub";
+    if (mods)
+        said = g_mods_text;
+    const char *title = mods ? en_es("Mods on", "Mods activos") : tr(online ? "Playing online" : "Thank you");
+    const char *text = online || mods ? said.c_str() : tr(THANKS_TEXT);
+    std::vector<const char *> answers;
+    if (mods && g_mods_cheats)
+        answers = {en_es("Turn off the cheats", "Apagar los trucos"), en_es("Keep them", "Seguir así")};
+    else
+        answers = {tr("Continue")};
+    const char *go = answers[0], *name = "khorne-hub";
     const bool glyph = has_em_dash();
     // (the text broken into lines at a width that reads well; all of it smaller where it still doesn't fit)
     float f = std::floor(std::clamp(vp->Size.y * .034f, 12.f, 44.f));
@@ -7628,13 +7768,15 @@ void draw_thanks(float a, bool live, bool armed) {
         for (const auto &r : rows)
             w = std::max(w, font->CalcTextSizeA(f, FLT_MAX, 0, r.first, r.second).x);
         bar = std::floor(f * .8f), space = font->CalcTextSizeA(f, FLT_MAX, 0, " ").x;
-        sw = online ? 0
+        sw = online || mods ? 0
              : glyph ? font->CalcTextSizeA(f, FLT_MAX, 0, thanks_signature()).x
                      : bar + space + font->CalcTextSizeA(f, FLT_MAX, 0, name).x;
         bh = std::floor(f * 2.3f);
         bw = std::floor(std::max(f * 8, font->CalcTextSizeA(f, FLT_MAX, 0, go).x + f * 3));
-        w = std::max({w, sw, bw});
-        h = tsz + gap * 3 + rows.size() * lead + (online ? 0 : gap * .25f + f) + gap * 2.5f + bh;
+        for (const char *a : answers)
+            bw = std::max(bw, std::floor(font->CalcTextSizeA(f, FLT_MAX, 0, a).x + f * 3));
+        w = std::max({w, sw, bw * answers.size() + gap * 2 * (answers.size() - 1)});
+        h = tsz + gap * 3 + rows.size() * lead + (online || mods ? 0 : gap * .25f + f) + gap * 2.5f + bh;
         const float room_w = vp->Size.x * .96f - pad * 2, room_h = vp->Size.y * .94f - pad * 2;
         if ((w <= room_w && h <= room_h) || f <= 10)
             break;
@@ -7678,7 +7820,7 @@ void draw_thanks(float a, bool live, bool armed) {
         text_at(f, ImVec2(std::floor(c.x - lw * .5f), y), fade(IM_COL32(242, 238, 232, 255), a), r.first, r.second);
         y += lead;
     }
-    if (!online) {  // (the signature at the text's right)
+    if (!online && !mods) {  // (the signature at the text's right)
         y += gap * .25f;
         const float x = std::floor(c.x + w * .5f - sw);
         if (glyph) {
@@ -7699,9 +7841,21 @@ void draw_thanks(float a, bool live, bool armed) {
     y += gap * 2.5f;
     // Continue: a plate as the menu's and the touch controls' buttons (dark, a bronze edge, a gold rule inside, gold
     // studs), dim until it takes answers, lit under the mouse pointer or a finger
-    const ImRect btn(ImVec2(std::floor(c.x - bw * .5f), std::floor(y)), ImVec2(std::floor(c.x + bw * .5f), std::floor(y + bh)));
+    // (1.1: the answers side by side, the first at the left; a key or a controller lights the one it picked)
+    const float row_w = bw * answers.size() + gap * 2 * (answers.size() - 1);
+    const bool keyed = overlay_last_input() == USED_KEYS || overlay_last_input() == USED_PAD;
+    if (mods)
+        g_mods_buttons = (int)answers.size();
+    for (size_t i = 0; i < answers.size(); i++) {
+    go = answers[i];
+    const float bx = std::floor(c.x - row_w * .5f + i * (bw + gap * 2));
+    const ImRect btn(ImVec2(bx, std::floor(y)), ImVec2(bx + bw, std::floor(y + bh)));
+    if (mods && i < IM_COUNTOF(g_mods_rect))
+        g_mods_rect[i] = btn;
+    const ImVec2 bc = btn.GetCenter();
     const bool over = live && armed && ImGui::IsMousePosValid(&io.MousePos) && btn.Contains(io.MousePos);
-    const bool lit = over && (io.MouseSource == ImGuiMouseSource_Mouse || io.MouseDown[0]);
+    const bool lit = (over && (io.MouseSource == ImGuiMouseSource_Mouse || io.MouseDown[0])) ||
+                     (live && armed && mods && keyed && (int)i == g_mods_pick);
     const float on = armed ? a : a * .45f;
     dl->AddRectFilled(ImVec2(btn.Min.x, btn.Min.y + line), ImVec2(btn.Max.x, btn.Max.y + line), fade(IM_COL32(0, 0, 0, 110), a));
     dl->AddRectFilled(btn.Min, btn.Max, fade(lit ? IM_COL32(92, 62, 22, 255) : IM_COL32(28, 20, 15, 235), a));
@@ -7715,8 +7869,9 @@ void draw_thanks(float a, bool live, bool armed) {
         dl->AddRect(ImVec2(btn.Min.x - line, btn.Min.y - line), ImVec2(btn.Max.x + line, btn.Max.y + line),
                     fade(IM_COL32(255, 214, 92, 255), a * .7f), 0, 0, line);
     const ImVec2 gs = font->CalcTextSizeA(f, FLT_MAX, 0, go);
-    text_at(f, ImVec2(std::floor(c.x - gs.x * .5f), std::floor(btn.GetCenter().y - gs.y * .5f)),
+    text_at(f, ImVec2(std::floor(bc.x - gs.x * .5f), std::floor(bc.y - gs.y * .5f)),
             fade(lit ? IM_COL32(255, 214, 92, 255) : IM_COL32(244, 232, 200, 255), on), go);
+    }
 }
 // On the screen: open, or fading out (draw_credits waits for it: never one on the other)
 bool thanks_on(double now) { return g_thanks == Thanks::Open || thanks_fading(now); }
@@ -7735,11 +7890,21 @@ void thanks_frame() {
     if (g_thanks == Thanks::Wait && g_credits_at >= 0 && now - g_credits_at > g_credits_shown + THANKS_AFTER_S)
         thanks_open(now, false);
     online_frame(now);
+    mods_frame(now);
     if (!thanks_on(now))
         return;
     bool live = g_thanks == Thanks::Open;
     const double t = now - g_thanks_at;
-    if (live && thanks_input(t)) {  // (closed: input is the game's, or the menu's, from the next frame on)
+    if (live && g_card == Card::Mods) {  // (1.1: the notice about mods, its two answers)
+        const int answer = mods_input(t);
+        if (answer >= 0) {
+            g_thanks = Thanks::Done, g_thanks_shut = now, live = false;
+            const bool off = g_mods_cheats && answer == 0;
+            fprintf(stderr, "[settings] the notice about mods was answered after %.1f s: %s\n", t, off ? "turn off the cheats" : "keep them");
+            if (off)
+                mods_cheats_off();
+        }
+    } else if (live && thanks_input(t)) {  // (closed: input is the game's, or the menu's, from the next frame on)
         g_thanks = Thanks::Done, g_thanks_shut = now, live = false;
         const bool online = g_card == Card::Online;
         fprintf(stderr, "[settings] the %s was closed after %.1f s\n", online ? "notice about playing online" : "thank-you", t);
@@ -7908,7 +8073,11 @@ bool settings_panel_credits_up(void) {
     // Licenses they need no more than their time: g_credits_asked stays set once asked, and kept frames coming for good)
     const double now = SDL_GetTicks() / 1000.0;
     credits_tapped(now);
-    return g_credits_at < 0 || now - g_credits_at <= g_credits_shown || thanks_up(now) || g_online_asked;
+    return g_credits_at < 0 || now - g_credits_at <= g_credits_shown || thanks_up(now) || g_online_asked || g_mods_asked;
+}
+void settings_panel_mods_online(void) {
+    if (!g_mods_done && !g_mods_asked.exchange(true))
+        fprintf(stderr, "[settings] a hub server reached: the mods on are looked at once this session\n");
 }
 void settings_panel_credits_tap(void) { g_credits_tap = true; }
 bool settings_panel_online_ok(const char *server) {

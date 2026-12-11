@@ -39,6 +39,12 @@ void settings_panel_request_view(int view);
 extern "C"
 #endif
 bool settings_panel_online_ok(const char *server);
+// (1.1) Any thread, C too: the game reaches a hub server (the online notice closed). Once a session, if mods or cheats are
+// on and [Multiplayer] ModsWarning is, a card names them and offers to turn the cheats off; the game goes on meanwhile
+#ifdef __cplusplus
+extern "C"
+#endif
+void settings_panel_mods_online(void);
 
 void settings_panel_before_frame(bool open); // Own navigation keys before ImGui NewFrame.
 void settings_panel_request_back(void); // F1 / chord: same one-level back route.
