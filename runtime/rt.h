@@ -27,7 +27,7 @@
 #define TLS_BASE      0x03100000u   // thread local regions, 0x200 bytes per thread
 #define TLS_SIZE      0x00100000u
 #define PLUGIN_BASE   0x03200000u   // Forge plugins (runtime/forge.c): modules, then Forge's hook trampolines / stubs
-#define PLUGIN_END    0x04C00000u   // (24 MB: 12 MB until 1.1 left a 2.4 MB skin_loader.nro out of 21 plugins, Discord 1580423956983447622)
+#define PLUGIN_END    0x04C00000u   // (26 MiB: 12 MiB until 1.1 left a 2.4 MB skin_loader.nro out of 21 plugins, Discord 1580423956983447622)
 #define FORGE_TRAMP   0x04C00000u   // trampolines to hooked functions' original code (dispatch.c runs them)
 #define FORGE_STUBS   0x04D00000u   // ARM stubs Forge writes (interpreted)
 #define FORGE_END     0x04E00000u
