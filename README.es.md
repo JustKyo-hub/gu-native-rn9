@@ -376,7 +376,7 @@ partida** (mira [Pasar una partida entre Android y PC](#pasar-una-partida-entre-
 
 - **Trucos:** archivos `.txt` en el formato de Atmosphere, para la versión 1.4.0 (su id de compilación es `FB08F1D20FD1204F`). En el engranaje, **Mods y trucos**, **Trucos**, **Agregar trucos**, elige el archivo y activa cada uno en esa misma página. Entran apagados.
 - **Mods:** la carpeta de un mod con `romfs` o `exefs` adentro, o un `.zip` de esa carpeta. En el engranaje, **Mods y trucos**, **Mods**, **Agregar un mod**. Después se ordenan y se activan en esa página.
-- **Los ajustes de los plugins de Forge sin teclado:** cuando un mod trae plugins de Forge, aparece **Menú de Forge (plugins)** en el engranaje, **Mods y trucos**. Abre el menú de Forge, más grande y desplazable con el dedo; su x o la tecla Atrás lo cierran, y un campo de texto abre el teclado del teléfono. Los plugins son obra de otros: los usas bajo tu propia responsabilidad.
+- **Los ajustes de los plugins de Forge sin teclado:** cuando un mod trae plugins de Forge, aparece **Menú de Forge (plugins)** en el engranaje, **Mods y trucos**. Abre el menú de Forge, más grande y desplazable con el dedo; su x o la tecla Atrás lo cierran, y un campo de texto abre el teclado del teléfono. Funcionan los plugins hechos para Forge 2.0, y también los de 1.x. Los plugins son obra de otros: los usas bajo tu propia responsabilidad.
 - También puedes copiarlos tú a la carpeta del juego, en carpetas `cheats` y `mods` junto a `exefs` y `romfs`. El juego los lee al arrancar.
 - Los trucos y mods que cambian el código del juego funcionan, pero esa parte del juego corre más lenta. En línea, usa trucos solo si todos en la sala están de acuerdo.
 - **Los packs de texturas HD** también son mods: los hechos para los emuladores, que reemplazan los archivos `.tex` del juego en una carpeta `romfs`, cargan tal como vienen. Sus texturas ocupan memoria del teléfono a medida que se dibujan: en un teléfono con poca RAM un pack grande puede cerrar el juego. El registro dice cuántas texturas tiene cada mod y cuánto pesan. Esta app no trae ningún pack.
@@ -397,12 +397,15 @@ se encuentran en las mismas salas.
      clave al azar de 32 letras y números en el dispositivo, sin preguntarle a ningún servidor, y la copia. Toca **Guardar**.
    - Comparte la clave: **Compartirla en el chat** la manda, con el servidor de salas, a un amigo en línea o a General o
      Global (mira [Chat y amigos](#chat-y-amigos)). O pégasela a tus amigos donde hablen.
-   - Cada amigo toca **Usar esta clave** en esa línea del chat, y después **Guardar**.
+   - Cada amigo toca **Usar esta clave** en esa línea del chat: queda guardada al momento. También puedes invitar desde el
+     chat mismo: opciones del chat (el engranaje), **Invitar a tus salas**.
    - Todos necesitan el mismo servidor de salas y la misma clave.
 3. En el juego, ve al pueblo, toca **ZL** y elige **Connect**. El anfitrión elige **Create Hub** y confirma con **X**; los
    demás eligen **Search Hubs** y eligen esa sala.
 4. La primera vez que juegas en línea, un cartel dice a qué servidor se conecta el juego: como cualquier servidor de
-   internet, ve tu dirección IP.
+   internet, ve tu dirección IP. Con mods o trucos activos, la primera vez que el juego llega al servidor de salas en cada
+   sesión otro cartel los nombra (los demás cazadores ven lo que cambian) y puede apagar los trucos ahí mismo; nunca te
+   impide jugar en línea (**Multijugador**, **Avisar de los mods**: Apagado, y no se muestra).
 5. En la sala, publica una misión en el mostrador, o únete a una publicada ahí.
 
 La app te ayuda en el camino: mientras no hayas estado en una sala, un aviso con estos pasos aparece cuando estás en el Hub
@@ -496,7 +499,7 @@ chat: su encabezado tiene una pestaña por cada chat que hay ahora (Sala, Genera
 no leíste (en **Amigos** las flechas pasan de un amigo a otro), el engranaje abre las opciones del chat (los
 interruptores, **Amigos**, las líneas sobre el juego, el botón del chat...) y la X la cierra; debajo, el texto para
 escribir y **Enviar**, y las líneas, la más nueva primero, cada una sobre una tira oscura para que se lea sobre pasto o
-nieve. Arrastra su parte de arriba para moverla y su esquina de abajo a la derecha para agrandarla o achicarla; queda
+nieve. Arrastra su parte de arriba para moverla y cualquiera de sus esquinas de abajo (cada una del tamaño de un pulgar) para agrandarla o achicarla; queda
 donde la dejes (opciones del chat: **Ventana del chat a su lugar**). Mientras el teclado del teléfono está abierto, la
 ventana sube arriba de todo de la pantalla y usa el alto que deja el teclado: el texto, **Enviar** y las últimas líneas
 quedan a la vista. El botón del chat se mueve y se cambia de tamaño en **Personalizar controles y HUD**, como cualquier
