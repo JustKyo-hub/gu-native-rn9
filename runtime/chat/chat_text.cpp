@@ -13,8 +13,21 @@ std::string fmt1(const char *f, const std::string &a) {
     snprintf(b, sizeof b, f, a.c_str());
     return b;
 }
-std::string game_title(const std::string &g) { return g == "mh4u" ? "MH4U" : "MHGU"; }
 }  // namespace
+
+std::string game_title(const std::string &g) {
+    return g == "mh4u" ? "MH4U" : g == "mh3u" ? "MH3U" : g == "mhxx" ? "MHXX" : g == "mhgen" ? "MHGen" : g == "mhgu" ? "MHGU" : "";
+}
+// The port's link is a room (MH4U, MH3U, MHXX and Generations: Azahar's rooms), not MHGU's hub
+bool rooms_port() { return game() != "mhgu"; }
+bool share_usable(const Line &l) {
+    if (l.mine || l.system || l.share != (rooms_port() ? SHARE_ROOM : SHARE_KEY)) return false;
+    std::string g = l.game;  // (Global: the game the line names; General: this one's; a friend's: their presence's)
+    if (l.channel == FRIEND)
+        for (const Person &p : people())
+            if (p.id == l.peer) g = p.game;
+    return g.empty() || g == game();
+}
 
 void set_spanish(bool on) { g_es = on; }
 bool spanish() { return g_es; }
@@ -34,9 +47,9 @@ std::string explain(const std::string &coded) {
     if (what == "notyet") return fmt1(t("%s has not added you back yet: they get your request when they are online.",
                                         "%s todavía no te agregó: le llega tu solicitud cuando esté en línea."), arg);
     if (what == "nohub")
-        return game() == "mh4u" ? t("You are not in a room.", "No estás en una sala.") : t("You are not in a hub.", "No estás en una sala.");
+        return rooms_port() ? t("You are not in a room.", "No estás en una sala.") : t("You are not in a hub.", "No estás en una sala.");
     if (what == "hubchat")
-        return game() == "mh4u" ? t("The room chat is off: turn it on above to talk in the room.",
+        return rooms_port() ? t("The room chat is off: turn it on above to talk in the room.",
                                     "El chat de la sala está apagado: actívalo arriba para hablar en la sala.")
                                 : t("The hub chat is off: turn it on above to talk in the hub.",
                                     "El chat de la sala está apagado: actívalo arriba para hablar en la sala.");
@@ -80,20 +93,20 @@ std::string channel_name(int channel) {
     switch (channel) {
     case GLOBAL: return t("Global", "Global");
     case GENERAL: return std::string(t("General", "General")) + " (" + game_title(game()) + ")";
-    case HUB: return game() == "mh4u" ? t("Room", "Sala") : t("Hub", "Sala");
+    case HUB: return rooms_port() ? t("Room", "Sala") : t("Hub", "Sala");
     default: return t("Friends", "Amigos");
     }
 }
 std::string channel_help(int channel) {
     switch (channel) {
     case GLOBAL:
-        return t("Everyone in the online chat, from both ports (MHGU and MH4U). Anyone can read it: never share anything private.",
-                 "Todos los del chat en línea, de los dos ports (MHGU y MH4U). Cualquiera puede leerlo: nunca compartas nada privado.");
+        return t("Everyone in the online chat, from every port (MHGU, MH4U, MH3U, MHXX and MHGen). Anyone can read it: never share anything private.",
+                 "Todos los del chat en línea, de todos los ports (MHGU, MH4U, MH3U, MHXX y MHGen). Cualquiera puede leerlo: nunca compartas nada privado.");
     case GENERAL:
         return fmt1(t("Everyone in the online chat who plays %s. Anyone can read it.", "Todos los del chat en línea que juegan %s. Cualquiera puede leerlo."),
                     game_title(game()));
     case HUB:
-        return game() == "mh4u"
+        return rooms_port()
                    ? t("The room you are in: everyone in it reads it, emulator players too. It needs no online chat.",
                        "La sala en la que estás: la leen todos los que están en ella, también los de un emulador. No necesita el chat en línea.")
                    : t("The hub you are in: the hunters in it with this version read it. It travels with the hub itself and needs no online chat.",
@@ -112,10 +125,10 @@ std::string status_text(Status s, int up, int total) {
     default: return t("Off", "Apagado");
     }
 }
-std::string hub_chat_name() { return game() == "mh4u" ? t("Room chat", "Chat de la sala") : t("Hub chat", "Chat de la sala"); }
+std::string hub_chat_name() { return rooms_port() ? t("Room chat", "Chat de la sala") : t("Hub chat", "Chat de la sala"); }
 std::string chat_state_text(Status s, int up, int total) {
     if (enabled() || !hub_chat()) return status_text(s, up, total);
-    return game() == "mh4u" ? t("Room chat only", "Solo el chat de la sala") : t("Hub chat only", "Solo el chat de la sala");
+    return rooms_port() ? t("Room chat only", "Solo el chat de la sala") : t("Hub chat only", "Solo el chat de la sala");
 }
 std::string ago(int64_t at) {
     int64_t d = (int64_t)std::time(nullptr) - at;
