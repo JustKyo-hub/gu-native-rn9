@@ -39,6 +39,7 @@ static void ImGui_ImplVulkan_UpdateTexture(ImTextureData *) {}
 #include "logwriter.h"
 #include "menu_confirm.h"
 #include "overlay.h"
+#include "padmap.h"
 #include "perfstats.h"
 #include "platform.h"
 #include "hle/chat.h"
@@ -389,7 +390,9 @@ static void apply_input(ImGuiIO &io) {
         }
     }
     // the controller (as Forge maps it: A activates, B cancels, the left stick and the d-pad move)
-    if (!g_open) pad = {};
+    // (while a controller is being mapped its presses are the mapping's, not the menu's: the right face button pressed for A
+    // went Back and cancelled the mapping, Discord 1580579429980176444; a tap, the keyboard and the phone's Back still work)
+    if (!g_open || padmap_active()) pad = {};
     // Apply only to settings. Forge retains its existing semantic A/B mapping.
     if (g_settings_open) {
         int a = overlay_face_position(0), b = overlay_face_position(1);
