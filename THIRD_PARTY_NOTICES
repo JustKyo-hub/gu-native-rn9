@@ -12,7 +12,9 @@ what only one of them contains is marked "Android only" or "PC only".
   encodings (runtime/nvn/maxwell/translate.c). MIT License, Copyright (c) Ryujinx Team and Contributors.
 - zlib, by Jean-loup Gailly and Mark Adler: runtime/hle/inflate.c is an altered version of zlib 1.2.8's inflate_fast
   (inffast.c) and adler32 (adler32.c), changed to work on the game's own structures. zlib License.
-- Forge (the MHGU plugin loader): the ImGui overlay's style (runtime/overlay.cpp) follows Forge's own. MIT License.
+- Forge (the MHGU plugin loader, github.com/Fexty12573/forge): the ImGui overlay's style (runtime/overlay.cpp) follows
+  Forge's own, and runtime/forge.c gives plugins Forge 2.0.0's API (written for this port after Forge's public headers;
+  none of Forge's code is in it). MIT License.
 - cimgui (third_party/cimgui): MIT License.
 - Dear ImGui (third_party/cimgui/imgui): MIT License. It embeds the fonts the overlay and the menus use when no other
   is found, ProggyClean, by Tristan Grimmer, and ProggyForever, by Disco Hello and Tristan Grimmer, both under the MIT

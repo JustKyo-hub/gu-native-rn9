@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../forge.h"
 #include "../kernel.h"
 #include "nvn.h"
 
@@ -36,6 +37,7 @@ NVN(nvnDeviceBuilderGetFlags) { RET(G(uint32_t, A(0), 0)); }
 NVN(nvnDeviceInitialize) {
     static bool once;
     if (!once) { once = true; backend_init(); }
+    forge_nvn_device((uint32_t)A(0));  // (Forge 2.0.0: the plugins' forge_onNvnInit gets it)
     LOG("[nvn] device initialized\n");
     RET(1);
 }
@@ -647,6 +649,7 @@ NVN(nvnWindowInitialize) {
     w->interval = (int)G(uint32_t, A(1), 0x20);
     w->active = G(uint32_t, A(1), 0x24) ? (int)G(uint32_t, A(1), 0x24) : w->num;
     SET_HOST(A(0), w);
+    forge_nvn_window(w->textures, w->num);  // (Forge 2.0.0: forge_graphics_getSwapChainTextures)
     LOG("[nvn] window with %d textures\n", w->num);
     RET(1);
 }
@@ -677,7 +680,10 @@ NVN(nvnQueueAcquireTexture) {
 NVN(nvnQueuePresentTexture) {
     NvnWindow *w = HOST(NvnWindow, A(1));
     int i = (int)A(2);
-    if (i >= 0 && i < w->num) backend_present(HOST(NvnTexture, w->textures[i]));
+    if (i >= 0 && i < w->num) {
+        forge_nvn_present(c, (uint32_t)A(0), (uint32_t)A(1), i);  // (Forge 2.0.0: a plugin may draw into it first)
+        backend_present(HOST(NvnTexture, w->textures[i]));
+    }
 }
 
 // ================================================================== small state objects
