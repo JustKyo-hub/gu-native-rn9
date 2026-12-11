@@ -1794,7 +1794,11 @@ void vk_exec_init(void) {
     bool on = vk_v11_switches() == V11_ALL;
     perf.rodepth = perf_env("MHGU_PERF_RODEPTH", on ? 1 : 0);
     perf.shadow_clear = perf_env("MHGU_PERF_SHADOW_CLEAR", on ? 2 : 0);
-    perf.fxaa_copydraw = perf_env("MHGU_PERF_FXAA_COPYDRAW", on ? 1 : 0);
+    // (1.1) And on a PowerVR: FXAA Off's copy of each frame went to its driver's transfer queue, which after a minute or two
+    // refused a submission ("RGXQueueTransfer failed ... PVRSRV_ERROR_NOT_SUPPORTED", "Sub-command type 3 failed",
+    // vkQueueSubmit -2) on GE8320 phones (Discord 1575895010056994928, 1577864221000081539): drawn in the next pass instead,
+    // the bytes compared once with the copy as on any GPU (fill_check: different, the copy stays)
+    perf.fxaa_copydraw = perf_env("MHGU_PERF_FXAA_COPYDRAW", on || vk_gpu_powervr() ? 1 : 0);
     if (!g_vk.has_timeline) fence_init();
 #ifdef _WIN32
     ready_event = plat_event_new();  // (NULL: the draws wait on winpthreads' condition variable)

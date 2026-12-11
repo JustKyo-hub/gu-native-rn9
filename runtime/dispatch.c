@@ -102,7 +102,13 @@ uint32_t hle_alloc(uint32_t size) {
     pthread_mutex_lock(&m);
     uint32_t a = hle_next;
     hle_next += (size + 63) & ~63u;
-    if (hle_next > HLE_HEAP + HLE_HEAP_SIZE) FATAL("HLE heap exhausted\n");
+    if (hle_next > HLE_HEAP + HLE_HEAP_SIZE) FATAL("HLE heap exhausted (%u MB)\n", HLE_HEAP_SIZE >> 20);
+    // (its peak by 8 MB: 1.1 gave 14 MB of it to the plugins' region, runtime/rt.h)
+    static uint32_t told;
+    if ((hle_next - HLE_HEAP) >> 23 > told) {
+        told = (hle_next - HLE_HEAP) >> 23;
+        LOG("[hle] the host's guest memory reached %u MB of %u\n", told * 8, HLE_HEAP_SIZE >> 20);
+    }
     pthread_mutex_unlock(&m);
     plat_commit(GUEST_BASE + a, size);
     memset(G2H(a), 0, size);

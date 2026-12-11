@@ -209,9 +209,23 @@ public class SDLControllerManager
     private static final java.util.HashMap<Integer, Integer> sKeyboardMode = new java.util.HashMap<>();
     private static final java.util.HashSet<Integer> sKeyboardModeTold = new java.util.HashSet<>();
 
+    // The media keys (KeyEvent.isMediaSessionKey's list, which is API 31: on Android 10 and 11 calling it closed the app at the
+    // first key of the phone's keyboard, the hub's chat and a hub's name, gu-native #355 #356 #358, Discord 1580628610794917990)
+    private static boolean isMediaKey(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_MEDIA_PLAY: case KeyEvent.KEYCODE_MEDIA_PAUSE: case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case KeyEvent.KEYCODE_MUTE: case KeyEvent.KEYCODE_HEADSETHOOK: case KeyEvent.KEYCODE_MEDIA_STOP:
+            case KeyEvent.KEYCODE_MEDIA_NEXT: case KeyEvent.KEYCODE_MEDIA_PREVIOUS: case KeyEvent.KEYCODE_MEDIA_REWIND:
+            case KeyEvent.KEYCODE_MEDIA_RECORD: case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private static void keyboardModeSeen(int deviceId, int keyCode) {
         if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
-                || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE || KeyEvent.isMediaSessionKey(keyCode) || keyCode == KeyEvent.KEYCODE_HOME
+                || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE || isMediaKey(keyCode) || keyCode == KeyEvent.KEYCODE_HOME
                 || keyCode == KeyEvent.KEYCODE_POWER || keyCode == KeyEvent.KEYCODE_SEARCH || keyCode == KeyEvent.KEYCODE_MENU) return;
         InputDevice device = InputDevice.getDevice(deviceId);
         if (device == null || device.isVirtual() || (Build.VERSION.SDK_INT >= 29 && !device.isExternal())) return;

@@ -100,15 +100,22 @@ bool weapon_aim_action(uint32_t h) {
 // from the stance passes through it for a moment on its way back) and a shot taken from it (its draw 0010:002 and its
 // shot 001, back to 012 after). Seen on a Moto g06 and an RG406V, 2026-11-10. 1.0.2 (S4, Discord: the gyro stopped as the
 // bow charged): a draw begun in the aiming mode keeps it as long as it lasts, its charge too (0010:002 for as long as
-// Fire is held: 4 s seen on the PC), not only its first 1.5 s
+// Fire is held: 4 s seen on the PC), not only its first 1.5 s. 1.1 (Discord 1580596432895741992): the bow's draw walked
+// (0010:005, the gyro went off there) and stopped again is still that draw; a bowgun's shot from its aim (0010:112 seen,
+// off at each shot) keeps it, and its aim's own actions count whatever camera is up (back from a shot, 0001:048 with the
+// hunt camera's handler running: off, and on again only after a walk or another shot)
 bool weapon_gyro_aiming(uint32_t h, uint64_t now_ns) {
-    static uint64_t in_012, aim_ns;  // (0010:012 since then; the aiming mode last seen)
+    static uint64_t in_012, aim_ns, gun_ns;  // (0010:012 since then; the aiming mode last seen; a bowgun's aim last seen)
     static bool drawing;             // (a draw or its shot begun from the aiming mode, going on)
     int ranged = weapon_ranged(h);
     if (!ranged || !(LD8(h + PL_FLAGS) & 1)) return drawing = false;
     uint32_t st = LD16(h + PL_ACT_ST), no = LD16(h + PL_ACT_NO);
-    if (ranged == WEAPON_BOWGUN) return weapon_aiming(h) || (st == 0x10 && (no == 26 || no == 28 || no == 29 || no == 33));
-    bool mode = st == 0x10 && no == 12, shot = st == 0x10 && (no == 1 || no == 2);
+    if (ranged == WEAPON_BOWGUN) {
+        bool aim = weapon_aim_action(h) || (st == 0x10 && (no == 26 || no == 28 || no == 29 || no == 33));
+        if (aim) gun_ns = now_ns;
+        return aim || (st == 0x10 && gun_ns && now_ns - gun_ns < 1500000000ull);  // (a shot from the aim: its move)
+    }
+    bool mode = st == 0x10 && no == 12, shot = st == 0x10 && (no == 1 || no == 2 || no == 5);
     if (!mode) in_012 = 0;
     else if (!in_012) in_012 = now_ns;
     if (mode && now_ns - in_012 >= 150000000ull) aim_ns = now_ns;
