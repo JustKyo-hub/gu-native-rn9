@@ -35,6 +35,7 @@
 
 #include "../../diag.h"
 #include "../../colour_filter.h"
+#include "../../vignette.h"
 #include "../../kernel.h"
 #include "fsr.h"
 #include "shaders.h"
@@ -5961,6 +5962,10 @@ static bool lowend_was_skipped(NvnTexture *t) {
 #define BLOOM_FIRST_FS_HASH 0x6be2f1217dae4cbfull  // the picture to half size
 #define BLOOM_ADD_FS_HASH 0x414c7689cdfe5a68ull    // one result into the picture
 #define BLOOM_GLOW_FS_HASH 0xb505f15693063946ull   // the other, at the start of the HUD
+// (v11, B4: MHGU_BLOOM_TRACE and MHGU_BLOOM_PART, below) which of the two draws into the picture is which: the depth of
+// field's (the blurred picture mixed in where it is far) and the bloom's (the glow added)
+#define BLOOM_PART_DOF BLOOM_ADD_FS_HASH
+#define BLOOM_PART_GLOW BLOOM_GLOW_FS_HASH
 static bool bloom_open;
 static uint64_t bloom_frame;
 
@@ -5972,8 +5977,61 @@ static bool small_target(void) {
 // [Performance] Bloom Off (Low-end mode sets it so): the bloom and depth of field chain is left out. Not with FSR's
 // upscaling, whose start of the HUD is found from these post passes (fsr.c); Low-end mode's plain scaling (g_fsr_on
 // too, without g_config.fsr) has always gone with it.
+// (v11, research for Bloom and Depth of field apart) MHGU_BLOOM_TRACE=1: once per program of the chain (from its first
+// pass to its two adds, as lowend_skipped finds it), its hash, its target and what it reads (size and NVN format);
+// MHGU_BLOOM_PART=add|glow: that add alone left out (the chain drawn), to see which of the two is which
+static void bloom_trace(Prog *pr, uint64_t h) {
+    static int on = -1;
+    if (on < 0) on = getenv("MHGU_BLOOM_TRACE") != NULL;
+    if (!on) return;
+    static uint64_t seen[64];
+    static int nseen;
+    for (int i = 0; i < nseen; i++)
+        if (seen[i] == h) return;
+    if (nseen < 64) seen[nseen++] = h;
+    char list[300];
+    int n = 0;
+    list[0] = 0;
+    for (int i = 0; i < pr->fi->ntex && n < 260; i++) {
+        NvnTexture *t = shader_texture_object(1, &pr->fi->tex[i]);
+        n += snprintf(list + n, sizeof list - (size_t)n, " %ux%u f%#x", t ? t->width : 0, t ? t->height : 0, t ? t->format : 0);
+    }
+    NvnTexture *to = st.rt.ncolor ? st.rt.color[0] : NULL;
+    LOG("[bloom] frame %llu fs %016llx%s into %ux%u f%#x, reads%s\n", (unsigned long long)g_present_count,
+        (unsigned long long)h, h == BLOOM_FIRST_FS_HASH ? " (first)" : h == BLOOM_ADD_FS_HASH ? " (add)" : h == BLOOM_GLOW_FS_HASH ? " (glow)" : "",
+        to ? to->width : 0, to ? to->height : 0, to ? to->format : 0, list);
+}
+static bool bloom_part_skipped(uint64_t h) {
+    static int part = -1;
+    if (part < 0) {
+        const char *e = getenv("MHGU_BLOOM_PART");
+        part = !e ? 0 : !strcmp(e, "add") ? 1 : !strcmp(e, "glow") ? 2 : 0;
+    }
+    return (part == 1 && h == BLOOM_ADD_FS_HASH) || (part == 2 && h == BLOOM_GLOW_FS_HASH);
+}
 static bool lowend_skipped(Prog *pr) {
-    if (config_live_bloom() || g_config.fsr) { bloom_open = false; return false; }
+    {  // (v11 research, above)
+        static int tracing = -1;
+        if (tracing < 0) tracing = getenv("MHGU_BLOOM_TRACE") != NULL || getenv("MHGU_BLOOM_PART") != NULL;
+        if (tracing) {
+            const uint64_t h = prog_fs_hash(pr);
+            static bool in_chain;
+            static uint64_t chain_frame;
+            if (h == BLOOM_FIRST_FS_HASH) in_chain = true, chain_frame = g_present_count;
+            if (in_chain && (chain_frame != g_present_count || !small_target())) in_chain = false;
+            if (in_chain || h == BLOOM_ADD_FS_HASH || h == BLOOM_GLOW_FS_HASH) bloom_trace(pr, h);
+            if (bloom_part_skipped(h)) return true;
+        }
+    }
+    // (v11, B4) Bloom and DepthOfField apart: with one of them off, only its own draw into the picture is left out (the
+    // chain both read is drawn for the other); with both off, the whole chain, as before. Never with FSR (above)
+    const bool bloom = config_live_bloom(), dof = config_live_dof();
+    if ((bloom && dof) || g_config.fsr) { bloom_open = false; return false; }
+    if (bloom || dof) {
+        bloom_open = false;
+        const uint64_t hp = prog_fs_hash(pr);
+        return (!bloom && hp == BLOOM_PART_GLOW) || (!dof && hp == BLOOM_PART_DOF);
+    }
     uint64_t h = prog_fs_hash(pr);
     if (h == BLOOM_FIRST_FS_HASH) bloom_open = true, bloom_frame = g_present_count;
     if (bloom_open && (bloom_frame != g_present_count || !small_target())) bloom_open = false;
@@ -6835,10 +6893,11 @@ void vk_ps1_dither(TexBackend *b) {
 static VkDescriptorSetLayout fsr1_set_layout;
 static VkPipelineLayout fsr1_layout;
 static TexBackend fsr1_mid;
-static VkPipeline fsr1_pipeline(VkRenderPass rp, bool rcas) {
-    static struct { VkRenderPass rp; bool rcas; VkPipeline p; } tab[8];
+// (v11) `which`: 0 EASU, 1 RCAS, 2 SGSR 1 (shaders.c sgsr1.frag: the same layout, one pass)
+static VkPipeline fsr1_pipeline(VkRenderPass rp, int which) {
+    static struct { VkRenderPass rp; int which; VkPipeline p; } tab[12];
     static int n;
-    for (int i = 0; i < n; i++) if (tab[i].rp == rp && tab[i].rcas == rcas) return tab[i].p;
+    for (int i = 0; i < n; i++) if (tab[i].rp == rp && tab[i].which == which) return tab[i].p;
     if (!fsr1_layout) {
         VkDescriptorSetLayoutBinding b = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
         VkDescriptorSetLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 1, .pBindings = &b};
@@ -6852,7 +6911,7 @@ static VkPipeline fsr1_pipeline(VkRenderPass rp, bool rcas) {
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,
          .module = vk_builtin_shader("resolve.vert"), .pName = "main"},
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-         .module = vk_builtin_shader(rcas ? "fsr1_rcas.frag" : "fsr1_easu.frag"), .pName = "main"}};
+         .module = vk_builtin_shader(which == 2 ? "sgsr1.frag" : which ? "fsr1_rcas.frag" : "fsr1_easu.frag"), .pName = "main"}};
     VkPipelineVertexInputStateCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     VkPipelineInputAssemblyStateCreateInfo ia = {.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
                                                  .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
@@ -6873,8 +6932,8 @@ static VkPipeline fsr1_pipeline(VkRenderPass rp, bool rcas) {
                                        .pViewportState = &vs, .pRasterizationState = &rs, .pMultisampleState = &ms,
                                        .pColorBlendState = &cb, .pDynamicState = &dy, .layout = fsr1_layout, .renderPass = rp};
     VkPipeline p = VK_NULL_HANDLE;
-    if (sync_pipeline(&pi, &p) != VK_SUCCESS) LOG("[fsr1] the %s pipeline failed\n", rcas ? "RCAS" : "EASU");
-    if (n < 8) tab[n].rp = rp, tab[n].rcas = rcas, tab[n++].p = p;
+    if (sync_pipeline(&pi, &p) != VK_SUCCESS) LOG("[fsr1] the %s pipeline failed\n", which == 2 ? "SGSR 1" : which ? "RCAS" : "EASU");
+    if (n < 12) tab[n].rp = rp, tab[n].which = which, tab[n++].p = p;
     return p;
 }
 static VkFormat fsr1_unorm(VkFormat f) {
@@ -6904,7 +6963,7 @@ static void fsr1_draw(VkCommandBuffer cb, VkPipeline p, VkRenderPass rp, VkImage
     vkCmdEndRenderPass(cb);
     vk_full_barrier(cb);
 }
-bool vk_fsr1_scale(TexBackend *s, TexBackend *d, float sharpness) {
+bool vk_fsr1_scale(TexBackend *s, TexBackend *d, float sharpness, bool sgsr) {
     if (!s || !d || !s->image || !d->image || s->samples != 1 || d->samples != 1 || s->aspect != VK_IMAGE_ASPECT_COLOR_BIT ||
         d->aspect != VK_IMAGE_ASPECT_COLOR_BIT || (s->width >= d->width && s->height >= d->height))
         return false;
@@ -6912,7 +6971,7 @@ bool vk_fsr1_scale(TexBackend *s, TexBackend *d, float sharpness) {
     if (in_pass) vk_end_pass(), st.rt_dirty = true;
     vk_ms_resolve(s);
     const VkFormat fs = fsr1_unorm(s->format), fd = fsr1_unorm(d->format);
-    const bool rcas = sharpness > 0.0f;
+    const bool rcas = !sgsr && sharpness > 0.0f;
     TexBackend *m = &fsr1_mid;
     if (rcas && (!m->image || m->format != fd || m->width != d->width || m->height != d->height)) {
         if (m->image) {
@@ -6937,7 +6996,7 @@ bool vk_fsr1_scale(TexBackend *s, TexBackend *d, float sharpness) {
         vk_image_init_layout(vk_upload_cmd(), m->image, VK_IMAGE_ASPECT_COLOR_BIT);
     }
     VkRenderPass rp = render_pass(&fd, 1, VK_FORMAT_UNDEFINED, 1, 1);  // (cleared as it begins: every pixel is drawn)
-    VkPipeline pe = fsr1_pipeline(rp, false), pr = rcas ? fsr1_pipeline(rp, true) : VK_NULL_HANDLE;
+    VkPipeline pe = fsr1_pipeline(rp, sgsr ? 2 : 0), pr = rcas ? fsr1_pipeline(rp, 1) : VK_NULL_HANDLE;
     static const VkComponentMapping id = {0};
     VkImageView src = vk_image_view(s, VK_IMAGE_VIEW_TYPE_2D, fs, 0, 1, 0, 1, id, VK_IMAGE_ASPECT_COLOR_BIT);
     VkImageView dst = vk_image_view(d, VK_IMAGE_VIEW_TYPE_2D, fd, 0, 1, 0, 1, id, VK_IMAGE_ASPECT_COLOR_BIT);
@@ -6951,6 +7010,17 @@ bool vk_fsr1_scale(TexBackend *s, TexBackend *d, float sharpness) {
                             0.0f, 4.0f / ih, 0.0f, 0.0f};
     VkCommandBuffer cb = vk_cmd();
     vk_full_barrier(cb);
+    if (sgsr) {  // (v11) SGSR 1: one draw, its edge sharpness 1 + the sharpness row
+        const float sh = sharpness < 0.0f ? 0.0f : sharpness > 1.0f ? 1.0f : sharpness;
+        const float pc[8] = {1.0f / iw, 1.0f / ih, iw, ih, 1.0f / ow, 1.0f / oh, 1.0f + sh, 0.0f};
+        fsr1_draw(cb, pe, rp, dst, d->width, d->height, src, true, pc, sizeof pc);
+        ss_forget();
+        d->ms_valid = false;
+        gp_mark("  sgsr1");
+        static int nlog;
+        if (nlog++ < 1) LOG("[fsr1] the %ux%u 3D picture scaled up to %ux%u by SGSR 1\n", s->width, s->height, d->width, d->height);
+        return true;
+    }
     fsr1_draw(cb, pe, rp, rcas ? mid : dst, d->width, d->height, src, true, easu, sizeof easu);
     if (rcas) {  // FsrRcasCon: stops 2 - 2 x sharpness (FSR's Sharpness's), as a linear amount
         float sh = sharpness > 1.0f ? 1.0f : sharpness;
@@ -7967,7 +8037,8 @@ void vk_present_draw(VkCommandBuffer cb, TexBackend *b, float vx, float vy, floa
     config_live_colour(&colour);
     const bool hdr = vk_window_hdr();
     const bool ps1 = vk_ps1_on(PS1_SCANLINES);  // ([Graphics] PS1Filter: the scanlines, below)
-    const int kind = hdr ? 2 : colour_neutral(&colour) && !ps1 ? 0 : 1;
+    const int vignette = config_live_vignette();  // (v11, [Colour] Vignette: runtime/vignette.h)
+    const int kind = hdr ? 2 : colour_neutral(&colour) && !ps1 && !vignette ? 0 : 1;
     VkPipeline p = present_pipeline(kind);
     VkPipelineLayout layout = kind ? present_fx_layout : present_layout;
     VkDescriptorSet ds = vk_alloc_set(present_set_layout);
@@ -7988,6 +8059,7 @@ void vk_present_draw(VkCommandBuffer cb, TexBackend *b, float vx, float vy, floa
         float fx[PRESENT_FX_BYTES / 4] = {0};
         memcpy(fx, m.row, sizeof m.row);
         fx[12] = m.gamma;
+        if (vignette > 0 && vw > 0 && vh > 0) fx[13] = VIGNETTE_MOST * vignette / VIGNETTE_MAX, fx[14] = vw / vh;
         if (hdr) {
             int hb, hh;
             config_live_hdr(&hb, &hh);

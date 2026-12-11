@@ -1,6 +1,7 @@
 #include "settings_panel.h"
 #include "config.h"
 #include "colour_filter.h"
+#include "vignette.h"
 #include "menu_confirm.h"
 #include "settings_locale.h"
 #include "settings_icons.h"
@@ -942,6 +943,9 @@ bool equal(const Config &a, const Config &b) {
     SAME(bloom);
     SAME(grass);
     SAME(near_leaves);
+    SAME(vignette);            // (v11)
+    SAME(dof);                 // (v11)
+    SAME(weapon_tree_reveal);  // (v11)
     SAME(effects);
     SAME(reverb);
     SAME(rec_audio);
@@ -3077,14 +3081,14 @@ void rows_graphics_10(std::vector<Row> &r) {
                 d.render_scale = std::min(d.render_scale, scale);
                 d.fps = std::min(d.fps, LOW_END_FPS);
                 d.shadows = 0;
-                d.bloom = 0;
+                d.bloom = d.dof = 0;
                 if (v >= LOW_END_TOASTER) d.reverb = 0, d.grass = 0;
                 else if (was >= LOW_END_TOASTER) d.reverb = 1, d.grass = 1;
             } else {
                 if (d.render_scale <= LOW_END_SCALE) d.render_scale = 100;
                 if (d.fps == LOW_END_FPS) d.fps = 60;
                 d.shadows = 1;
-                d.bloom = 1;
+                d.bloom = d.dof = 1;
                 d.reverb = 1;
                 if (was >= LOW_END_TOASTER) d.grass = 1;  // (only Toaster and Brick turn the grass off: On leaves it as set)
             }
@@ -3106,14 +3110,14 @@ void rows_graphics_10(std::vector<Row> &r) {
                 int scale = v == LOW_END_BRICK ? brick : v == LOW_END_TOASTER ? toaster : on;
                 if (was >= LOW_END_TOASTER && (d.render_scale == had || old)) d.render_scale = scale;  // (back to On or Toaster)
                 d.render_scale = std::min(d.render_scale, scale);
-                d.bloom = 0;
+                d.bloom = d.dof = 0;
                 if (v >= LOW_END_TOASTER) {
                     d.fps = std::min(d.fps, LOW_END_FPS);
                     d.shadows = 0;
                 }
             } else {
                 if (old || d.render_scale == had) d.render_scale = 100;
-                d.bloom = 1;
+                d.bloom = d.dof = 1;
             }
             if ((was >= LOW_END_TOASTER && v < LOW_END_TOASTER) || (old && !v)) {
                 if (d.fps == LOW_END_FPS) d.fps = 60;
@@ -3197,6 +3201,40 @@ void rows_graphics_20(std::vector<Row> &r) {
 }
 void reset_graphics_20() { s.draft.fps = config_defaults().fps; }
 MENU_ENTRY("graphics", 20, rows_graphics_20, reset_graphics_20);
+// (v11, B8: the suggestion "Extended heat limits"; the MH4U port's the same row and texts) Heat limit, by the frame rate:
+// Normal as it comes; High for a device with a fan (a gaming handheld), with its warning. heat_limit.txt (config.h
+// config_heat_high), written at once (the builder's screen writes it too): the game keeps the frames before the heat
+// (platform.h perf_set_high_heat) and the phone build allows more heat (the app's BuilderService, HeatLimit.java)
+#ifdef __ANDROID__
+int s_heat_high = -1;  // (the file as last read or written: -1 not read yet)
+void rows_graphics_22(std::vector<Row> &r) {
+    if (s_heat_high < 0) s_heat_high = config_heat_high();
+    add_choice(r, "heat", en_es("Heat limit", "Límite de calor"), s_heat_high,
+               {en_es("Normal", "Normal"), en_es("High (fan)", "Alto (ventilador)")}, [](int v) {
+                   if (config_heat_high_store(v == 1)) s_heat_high = v == 1, perf_set_high_heat(s_heat_high);
+               });
+    r.back().title = en_es("Heat limit", "Límite de calor");
+    r.back().warn = s_heat_high == 1;
+    r.back().help = en_es(
+        "How much heat the game and the code library's build allow before they ease off. Normal, as it comes: for phones. "
+        "High: only for devices with a fan, such as gaming handhelds. The game keeps the frames before the heat (no "
+        "power-saving cores, the clocks raised sooner), and the build keeps all its compilers while the device is only warm "
+        "and pauses with the battery at 52 \xC2\xB0" "C instead of 47 \xC2\xB0" "C. It applies at once. The builder's screen "
+        "has the same switch.",
+        "Cuánto calor aceptan el juego y la creación de la librería de código antes de aflojar. Normal, como viene: para "
+        "teléfonos. Alto: solo para equipos con ventilador, como las consolas portátiles. El juego pone los cuadros antes que "
+        "el calor (sin núcleos de ahorro, los relojes suben antes), y la creación sigue con todos sus compiladores mientras "
+        "el equipo solo está tibio y se pausa con la batería a 52 \xC2\xB0" "C en vez de 47 \xC2\xB0" "C. Se aplica al "
+        "momento. La pantalla de creación tiene el mismo interruptor.");
+    if (s_heat_high == 1)
+        note(r, "heat.risk", en_es("Only with a fan. On a phone without one it can get too hot and drain the battery faster; at your own risk.",
+                                   "Solo con ventilador. En un teléfono sin uno puede calentarse demasiado y gastar la batería más rápido; bajo tu responsabilidad."));
+}
+void reset_graphics_22() {
+    if (config_heat_high_store(0)) s_heat_high = 0, perf_set_high_heat(0);
+}
+MENU_ENTRY("graphics", 22, rows_graphics_22, reset_graphics_22);
+#endif
 void rows_graphics_30(std::vector<Row> &r) { scale_row(r); }
 // (a desktop's: while its Render resolution is Auto)
 void reset_graphics_30() {
@@ -3216,12 +3254,12 @@ MENU_ENTRY("graphics", 30, rows_graphics_30, reset_graphics_30);
 // picture for it at the start (config.c fsr1_hud): there, changing to or from FSR 1 needs a restart (the row's *)
 void rows_graphics_35(std::vector<Row> &r) {
     add_choice(r, "upscale", en_es("Upscale filter", "Filtro de escalado"), s.draft.upscale_sharp,
-               {en_es("Smooth", "Suave"), en_es("Sharp (nearest)", "Nítido (vecino más cercano)"), "FSR 1"},
+               {en_es("Smooth", "Suave"), en_es("Sharp (nearest)", "Nítido (vecino más cercano)"), "FSR 1", "SGSR 1"},
                [](int v) { s.draft.upscale_sharp = v; }, ini("UpscaleFilter"));
     Row &row = r.back();
 #ifdef __ANDROID__
     if (!s.draft.low_end && !s.draft.fsr)
-        row.cold = s.draft.upscale_sharp == UPSCALE_FSR1 || s.saved.upscale_sharp == UPSCALE_FSR1;
+        row.cold = UPSCALE_REBUILDS(s.draft.upscale_sharp) || UPSCALE_REBUILDS(s.saved.upscale_sharp);  // (v11: SGSR 1 too)
 #endif
     // (the 3D resolution's row isn't there either: FSRQuality sets the size. Where FSR can't run, g_fsr_unavailable, its
     // quality's size is scaled up plainly, and this filter does it: fsr.c plain_fallback)
@@ -3240,7 +3278,9 @@ void rows_graphics_35(std::vector<Row> &r) {
         "MSAA, FXAA, the Colour page, HDR and frame generation. FSR 1 (AMD FidelityFX Super Resolution 1) rebuilds the "
         "edges as it scales up and then sharpens them: clearer than Smooth and with no blocks. With it the HUD and the "
         "text are drawn sharp over the 3D picture at the screen's size, which costs some GPU (about 1 ms a frame on a "
-        "weak phone); without Low-end mode, changing to or from it needs a restart. Not used over the PS1 filter.",
+        "weak phone); without Low-end mode, changing to or from it needs a restart. SGSR 1 (Snapdragon Game Super "
+        "Resolution 1) does the same in a single pass, made for Adreno GPUs: lighter than FSR 1, and it works on any GPU. "
+        "Not used over the PS1 filter.",
         "Cómo se agranda la imagen 3D hasta la pantalla cuando la resolución 3D está por debajo de 100%. "
         "Suave mezcla sus píxeles: más suave, como antes. Nítido (vecino más cercano) hace de cada "
         "uno de sus píxeles un bloque nítido de la pantalla: definido, pero en bloques; se ve más parejo a "
@@ -3252,7 +3292,8 @@ void rows_graphics_35(std::vector<Row> &r) {
         "reconstruye los bordes al agrandar y después los afila: más claro que Suave y sin bloques. Con él, el HUD y "
         "los textos se dibujan nítidos encima de la imagen 3D al tamaño de la pantalla, lo que cuesta algo de GPU "
         "(alrededor de 1 ms por cuadro en un teléfono débil); sin el modo gama baja, cambiar a FSR 1 o volver de él "
-        "necesita reiniciar. No se usa con el filtro PS1.");
+        "necesita reiniciar. SGSR 1 (Snapdragon Game Super Resolution 1) hace lo mismo en una sola pasada, pensado para "
+        "las GPU Adreno: más liviano que FSR 1, y anda en cualquier GPU. No se usa con el filtro PS1.");
 #else
     row.help = en_es(
         "How the 3D picture is scaled up to the screen when it is smaller (3D resolution below 100%, or a Custom render "
@@ -3262,7 +3303,8 @@ void rows_graphics_35(std::vector<Row> &r) {
         "are part of the picture and get the same filter). Not used with FSR, which rebuilds the picture itself. It costs "
         "next to nothing, and works with MSAA, FXAA, the Colour page, HDR and frame generation. FSR 1 (AMD FidelityFX "
         "Super Resolution 1) rebuilds the edges as it scales up and then sharpens them: clearer than Smooth and with no "
-        "blocks, for a little GPU. Not used over the PS1 filter.",
+        "blocks, for a little GPU. SGSR 1 (Snapdragon Game Super Resolution 1): the same in a single pass, lighter. Not "
+        "used over the PS1 filter.",
         "Cómo se agranda la imagen 3D hasta la pantalla cuando es más chica (resolución 3D por debajo de "
         "100%, o una resolución de renderizado Personalizada menor que la de la pantalla). Suave mezcla sus "
         "píxeles: más suave, como antes. Nítido (vecino más cercano) hace de cada uno de sus "
@@ -3272,8 +3314,17 @@ void rows_graphics_35(std::vector<Row> &r) {
         "se usa con FSR, que reconstruye la imagen él mismo. Casi no cuesta nada y funciona con MSAA, FXAA, la "
         "página Color, HDR y la generación de cuadros. FSR 1 (AMD FidelityFX Super Resolution 1) reconstruye los "
         "bordes al agrandar y después los afila: más claro que Suave y sin bloques, por un poco de GPU. No se usa "
-        "con el filtro PS1.");
+        "con el filtro PS1. SGSR 1 (Snapdragon Game Super Resolution 1): lo mismo en una sola pasada, más liviano.");
 #endif
+    if (s.draft.upscale_sharp == UPSCALE_SGSR1 && row.enabled) {  // (v11: SGSR 1's edge sharpness, 1 + it: the same key)
+        number(r, "upscale.fsr1sharp", en_es("SGSR 1 sharpness", "Nitidez de SGSR 1"), &s.draft.fsr1_sharpness,
+               lo("FSR1Sharpness"), hi("FSR1Sharpness"), .05f, ini("FSR1Sharpness"));
+        r.back().value = std::to_string((int)std::lround(s.draft.fsr1_sharpness * 100)) + " %";
+        r.back().help = en_es("How much SGSR 1 sharpens the edges as it scales the 3D picture up: 0% the least, 100% its own "
+                              "most. Live.",
+                              "Cuánto afila SGSR 1 los bordes al agrandar la imagen 3D: 0% lo menos, 100% su máximo. Se ve al "
+                              "momento.");
+    }
     if (s.draft.upscale_sharp == UPSCALE_FSR1 && row.enabled) {  // (FSR 1's RCAS: FSR's Sharpness's numbers)
         number(r, "upscale.fsr1sharp", en_es("FSR 1 sharpness", "Nitidez de FSR 1"), &s.draft.fsr1_sharpness,
                lo("FSR1Sharpness"), hi("FSR1Sharpness"), .05f, ini("FSR1Sharpness"));
@@ -3391,13 +3442,15 @@ void rows_graphics_picture_5(std::vector<Row> &r) {
 bool shown_graphics_picture_5() { return s.draft.fsr || g_config.fsr; }
 MENU_ENTRY("graphics/picture", 5, rows_graphics_picture_5, {}, shown_graphics_picture_5);
 void rows_graphics_picture_10(std::vector<Row> &r) {
-    add_bool(r, "bloom", "Bloom and depth of field", &s.draft.bloom, ini("Bloom"));
+    // (v11, B4: as the MH4U, MH3U and MHXX ports, two rows; nvn/vulkan/exec.c lowend_skipped)
+    add_bool(r, "bloom", "Bloom", &s.draft.bloom, ini("Bloom"));
+    add_bool(r, "dof", en_es("Depth of field", "Profundidad de campo"), &s.draft.dof, ini("DepthOfField"));
     if (s.draft.fsr && !s.draft.low_end) {  // (FSR finds the start of the HUD from these passes: lowend_skipped)
         r.back().enabled = false;
         r.back().value = tr("On (FSR)");
     }
 }
-void reset_graphics_picture_10() { s.draft.bloom = config_defaults().bloom; }
+void reset_graphics_picture_10() { s.draft.bloom = config_defaults().bloom, s.draft.dof = config_defaults().dof; }
 MENU_ENTRY("graphics/picture", 10, rows_graphics_picture_10, reset_graphics_picture_10);
 void rows_graphics_picture_20(std::vector<Row> &r) {
     Config &c = s.draft;
@@ -3545,6 +3598,7 @@ void colour_draft_reset() {
     Config &c = s.draft;
     c.colour_hue = c.colour_temperature = c.colour_tint = c.colour_brightness = c.colour_contrast = c.colour_saturation =
         c.colour_gamma = 0;
+    c.vignette = 0;  // (v11)
 }
 void rows_graphics_colour_10(std::vector<Row> &r) {
     Config &c = s.draft;
@@ -3563,7 +3617,12 @@ void rows_graphics_colour_10(std::vector<Row> &r) {
                   "More vivid (+) or paler (-) colours; -100 is black and white.");
     colour_number(r, "colour.gamma", "Gamma", &c.colour_gamma, "Gamma", COLOUR_MAX, "",
                   "Brightens (+) or darkens (-) the middle tones and leaves black and white where they are: to see into a dark cave without washing the picture out.");
-    action(r, "colour.reset", tr("Reset colour"), []() { colour_draft_reset(); }, !colour_draft_neutral());
+    // (v11, B6) the vignette: the picture's corners darker (runtime/vignette.h), 0 off as it comes; as the MH4U port's row
+    number(r, "colour.vignette", en_es("Vignette", "Viñeta"), &c.vignette, 0, (int)VIGNETTE_MAX, 5, ini("Vignette"));
+    r.back().value = c.vignette ? std::to_string(c.vignette) : std::string(en_es("Off", "Desactivada"));
+    r.back().help = en_es("Darkens the corners and the edges of the picture, as a camera's lens does, to draw the eye to the middle. 0: off. The game's HUD is part of that picture, so its corners darken a little too; the touch controls and this menu don't.",
+                          "Oscurece las esquinas y los bordes de la imagen, como el lente de una cámara, para llevar la vista al centro. 0: desactivada. El HUD del juego es parte de esa imagen, así que sus esquinas también se oscurecen un poco; los controles táctiles y este menú no.");
+    action(r, "colour.reset", tr("Reset colour"), []() { colour_draft_reset(); }, !colour_draft_neutral() || c.vignette != 0);
     r.back().help = tr("Puts every colour control back to 0: the picture exactly as the game draws it.");
 }
 void reset_graphics_colour_10() { colour_draft_reset(); }
@@ -3914,6 +3973,20 @@ void reset_hunt_aids() {
     c.monster_bars = f.monster_bars;
 }
 MENU_ENTRY("graphics/screen", 95, hunt_aids_rows, reset_hunt_aids);
+// (v11, D4: the suggestion "Weapon tree tweak"; the MH4U port's the same row) the weapon tree's next upgrades named instead
+// of "?", off as it comes (the series hides them on purpose): [Hunting Aids] WeaponTreeReveal, weapon_tree_view.h Build
+void tree_reveal_rows(std::vector<Row> &r) {
+    add_bool(r, "hunt.treereveal", en_es("Weapon tree: show what's ahead", "Árbol de armas: mostrar lo que sigue"),
+             &s.draft.weapon_tree_reveal, ini("WeaponTreeReveal"));
+    r.back().help = en_es(
+        "In the weapon tree (the Smithy's button), every upgrade of the line shows with its name, stats and materials, "
+        "instead of only the next step as \"?\". Off: as the series does it, the upgrades you haven't reached hidden.",
+        "En el árbol de armas (el botón de la Herrería), cada mejora de la línea se ve con su nombre, sus datos y sus "
+        "materiales, en vez de solo el paso siguiente como \"?\". Apagado: como lo hace la saga, las mejoras a las que no "
+        "llegaste, ocultas.");
+}
+void reset_tree_reveal() { s.draft.weapon_tree_reveal = config_defaults().weapon_tree_reveal; }
+MENU_ENTRY("graphics/screen", 96, tree_reveal_rows, reset_tree_reveal);  // (v11: after the hunting aids, in their section)
 // Graphics & Audio > Advanced
 #ifdef __ANDROID__
 void rows_graphics_advanced_20(std::vector<Row> &r) {  // (an Adreno on a Vulkan 1.1 driver: device.c msaa_floor)
@@ -5148,8 +5221,10 @@ const PhoneHelp PHONE_HELP[] = {
      "Con el pad de menú, una pestaña ZL sobre la de la izquierda (L si el juego pasa páginas con ZL y ZR). Algunos menús la usan para cambiar de sección o ver más información: la caja de objetos, la herrería."},
     {"ShowMenuZR", "With the menu pad, a ZR tab above its right one (R when the game turns pages with ZL and ZR). Some menus use it to change sections or show more information: the item box, the smithy.",
      "Con el pad de menú, una pestaña ZR sobre la de la derecha (R si el juego pasa páginas con ZL y ZR). Algunos menús la usan para cambiar de sección o ver más información: la caja de objetos, la herrería."},
-    {"Bloom", "The glow around lights and the blur of what is far away. Off: faster on a weak phone. Low-end mode turns it off.",
-     "El resplandor alrededor de las luces y el desenfoque de lo lejano. Apagado: más rápido en un teléfono débil. El modo gama baja lo apaga."},
+    {"Bloom", "The glow around lights. Off: a little faster on a weak phone; with Depth of field off too, the passes both share are left out, faster still. Low-end mode turns it off.",
+     "El resplandor alrededor de las luces. Apagado: un poco más rápido en un teléfono débil; con Profundidad de campo apagada también, se saltan las pasadas que comparten, más rápido todavía. El modo gama baja lo apaga."},
+    {"DepthOfField", "The blur of what is far away and out of focus. Off: everything sharp, and a little faster on a weak phone; with Bloom off too, faster still. Low-end mode turns it off.",
+     "El desenfoque de lo lejano y fuera de foco. Apagado: todo nítido, y un poco más rápido en un teléfono débil; con Bloom apagado también, más rápido todavía. El modo gama baja lo apaga."},
     {"Reverb", "The echo of caves and rooms. Off: the sound is dry, and a weak phone's processor does less.",
      "El eco de cuevas y salas. Apagada: el sonido queda seco y el procesador de un teléfono débil trabaja menos."},
     {"ScreenRecording", "The phone's screen recorder records the game's sound too. The sound goes through the phone's usual path instead of its fastest one, so it may come a little later. From the next start.",

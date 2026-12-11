@@ -43,7 +43,7 @@ public class BuilderActivity extends Activity {
     private LinearLayout stagesBox;
     private TextView summary, status, detail, rightTitle;
     private ProgressBar bar;
-    private Button go, close, free, again, anyway;
+    private Button go, close, free, again, anyway, heat, visible;
     private final Runnable refresh = this::show;
     /** While a build runs, the screen is shown again every second: its time goes on even when the build says nothing
      *  for a while (before, the whole screen stood still until the next line, which looked like a build stuck at 10 %). */
@@ -168,6 +168,43 @@ public class BuilderActivity extends Activity {
         LinearLayout.LayoutParams fb = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Look.dp(this, 38));
         fb.setMargins(0, Look.dp(this, 6), 0, 0);
         left.addView(free, fb);
+        // (v11: the suggestion "Extended heat limits") the heat limit, as the game's settings have it (HeatLimit): High only
+        // after its warning, for a device with a fan; Normal at once
+        heat = Look.button(this, "", false);
+        heat.setOnClickListener(v -> {
+            if (HeatLimit.high(this)) {
+                HeatLimit.set(this, false);
+                show();
+                return;
+            }
+            Look.notice(this, es ? "LÍMITE DE CALOR ALTO" : "HIGH HEAT LIMIT", es
+                            ? "Solo para equipos con ventilador, como las consolas portátiles. La creación sigue con todos sus "
+                              + "compiladores mientras el equipo solo está tibio, y se pausa con la batería a "
+                              + (int) BuilderService.BATTERY_HOT_HIGH + " °C en vez de " + (int) BuilderService.BATTERY_HOT
+                              + " °C. El juego también pone los cuadros antes que el calor.\n\nEn un teléfono sin ventilador "
+                              + "puede calentarse demasiado y gastar la batería más rápido: bajo tu responsabilidad. Se "
+                              + "cambia también en los ajustes del juego (Gráficos y audio, Límite de calor)."
+                            : "Only for devices with a fan, such as gaming handhelds. The build keeps all its compilers while "
+                              + "the device is only warm, and pauses with the battery at " + (int) BuilderService.BATTERY_HOT_HIGH
+                              + " °C instead of " + (int) BuilderService.BATTERY_HOT + " °C. The game also keeps the frames "
+                              + "before the heat.\n\nOn a phone without a fan it can get too hot and drain the battery "
+                              + "faster: at your own risk. It is also in the game's settings (Graphics & Audio, Heat limit).",
+                    new Look.Choice(es ? "Usar Alto (tengo ventilador)" : "Use High (I have a fan)", true, () -> {
+                        HeatLimit.set(this, true);
+                        show();
+                    }),
+                    new Look.Choice(es ? "Cancelar" : "Cancel", false, null));
+        });
+        LinearLayout.LayoutParams hb = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Look.dp(this, 38));
+        hb.setMargins(0, Look.dp(this, 6), 0, 0);
+        left.addView(heat, hb);
+        // (v11, E8: "where are the builder's tools?") the visible folder (PublicFolder): the tools' archives, the logs and
+        // the save's backups where any file manager opens them; another folder can be chosen
+        visible = Look.button(this, "", false);
+        visible.setOnClickListener(v -> visibleFolder());
+        LinearLayout.LayoutParams vb = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Look.dp(this, 38));
+        vb.setMargins(0, Look.dp(this, 6), 0, 0);
+        left.addView(visible, vb);
         columns.addView(left, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
 
         // (the right panel: what a build needs, before the first one; then its stages and how it goes, or why it stopped)
@@ -366,6 +403,13 @@ public class BuilderActivity extends Activity {
         again.setVisibility(BuilderService.halfDone(this) ? View.VISIBLE : View.GONE);
         long used = active ? 0 : BuilderTools.used(this);
         free.setText((es ? "Borrar las herramientas (" : "Delete the tools (") + mb(used) + ")");
+        final boolean high = HeatLimit.high(this);  // (v11)
+        heat.setText(es ? (high ? "Límite de calor: Alto (ventilador)" : "Límite de calor: Normal")
+                        : (high ? "Heat limit: High (fan)" : "Heat limit: Normal"));
+        heat.setEnabled(!active);
+        visible.setText((es ? "Carpeta visible: " : "Visible folder: ")
+                        + (SaveFolder.hasAccess(this) ? PublicFolder.shown(this) : (es ? "falta el acceso" : "no access yet")));
+        visible.setEnabled(!active);
         free.setVisibility(used > (1 << 20) ? View.VISIBLE : View.GONE);
     }
 
@@ -465,4 +509,58 @@ public class BuilderActivity extends Activity {
 
     @Override
     public void onBackPressed() { leave(); }
+
+    /** (v11, E8) The visible folder's screen: where it is and what it keeps; another folder, or the default again. */
+    private void visibleFolder() {
+        if (!SaveFolder.hasAccess(this)) {
+            Look.notice(this, es ? "CARPETA VISIBLE" : "VISIBLE FOLDER", es
+                            ? "Para guardar las herramientas, los registros y las copias de tu partida en una carpeta que puedas "
+                              + "abrir con cualquier administrador de archivos, el juego necesita el acceso a todos los archivos. "
+                              + "Sin él quedan en la carpeta del juego, como antes."
+                            : "To keep the tools, the logs and your save's backups in a folder any file manager opens, the game "
+                              + "needs access to all files. Without it they stay in the game's own folder, as before.",
+                    new Look.Choice(es ? "Dar acceso" : "Give access", true, () -> {
+                        try {
+                            if (android.os.Build.VERSION.SDK_INT >= 30)
+                                startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                                                         android.net.Uri.parse("package:" + getPackageName())));
+                            else
+                                requestPermissions(new String[] {android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                                                                 android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 7);
+                        } catch (RuntimeException ignored) {
+                        }
+                    }),
+                    new Look.Choice(es ? "Cerrar" : "Close", false, null));
+            return;
+        }
+        Look.notice(this, es ? "CARPETA VISIBLE" : "VISIBLE FOLDER", (es
+                        ? "Las herramientas descargadas (tools), los registros (logs) y las copias de tu partida (backups) se "
+                          + "guardan en " + PublicFolder.shown(this) + ", una carpeta que puedes abrir con cualquier "
+                          + "administrador de archivos. Si borras las herramientas o reinstalas el juego, se toman de ahí y no "
+                          + "se descargan de nuevo. La partida se copia al actualizar el juego, y cada día mientras esté dentro "
+                          + "de la carpeta del juego (Android/data), que se borra al desinstalarlo."
+                        : "The downloaded tools (tools), the logs (logs) and your save's backups (backups) are kept in "
+                          + PublicFolder.shown(this) + ", a folder any file manager opens. If you delete the tools or reinstall "
+                          + "the game, they are taken from there and not downloaded again. The save is copied when the game "
+                          + "updates, and each day while it is inside the game's folder (Android/data), which uninstalling deletes."),
+                new Look.Choice(es ? "Elegir otra carpeta" : "Choose another folder", true, () -> {
+                    File at = PublicFolder.dir(this);
+                    FolderBrowser.open(this, at != null ? at.getParentFile() : null, es ? "ELIGE LA CARPETA VISIBLE" : "CHOOSE THE VISIBLE FOLDER",
+                            dir -> new File(dir, "tools").isDirectory() || new File(dir, "backups").isDirectory(),
+                            (dir, holds) -> holds ? (es ? "✓ Aquí ya hay herramientas o copias." : "✓ There are tools or backups here.")
+                                                  : (es ? "Se crean aquí las carpetas tools, logs y backups." : "The folders tools, logs and backups are made here."),
+                            dir -> {
+                                if (!PublicFolder.choose(this, dir))
+                                    Look.notice(this, es ? "NO SE PUEDE USAR" : "IT CAN'T BE USED", es ? "No se puede escribir en esa carpeta." : "That folder can't be written.",
+                                            new Look.Choice(es ? "Cerrar" : "Close", true, null));
+                                show();
+                            }, null, true);
+                }),
+                new Look.Choice(es ? "Usar " + android.os.Environment.DIRECTORY_DOCUMENTS + "/" + PublicFolder.NAME
+                                   : "Use " + android.os.Environment.DIRECTORY_DOCUMENTS + "/" + PublicFolder.NAME, false, () -> {
+                    PublicFolder.choose(this, null);
+                    show();
+                }),
+                new Look.Choice(es ? "Cerrar" : "Close", false, null));
+    }
 }

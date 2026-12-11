@@ -151,7 +151,8 @@ typedef struct {
     // (every field's default is in config.c's CONFIG_DEFAULT_VALUES, by position: a new field needs one there)
     int shadows;              // [Performance] Shadows: 0 none drawn (nvn/vulkan/exec.c shadow_skipped)
     int adreno_fix;           // [Performance] AdrenoFix: 0 Auto, 1 Off (nvn/vulkan/device.c msaa_floor)
-    int bloom;                // [Performance] Bloom: 0 the bloom and depth of field chain is left out (nvn/vulkan/exec.c lowend_skipped)
+    int bloom;                // [Performance] Bloom: 0 the glow round the lights left out (nvn/vulkan/exec.c lowend_skipped; with
+                              // DepthOfField off too, the whole chain both share)
     int reverb;               // [Audio] Reverb: 0 the game's reverb effects let the sound through dry (services/audio.c)
     int touch_show[TB_COUNT]; // [Touch] Show*: which of the game's buttons are on the screen in a hunt (runtime/touch.cpp)
     int thanks_shown;         // [Application] ThanksShown: the thank-you shown once, after the credits of the first start,
@@ -274,6 +275,14 @@ typedef struct {
     int stats_size;           // [Performance] StatsSize: the FPS counter's size, 0 Medium (the default), 1 Small, 2 Large
     int near_leaves;          // [Performance] NearLeaves (fix1208): 1 the see-through plants right at the camera fade away and
                               // are not drawn there (nvn/vulkan/exec.c near_fs); 0 (the default) drawn as always
+    // (v11) after them too: 0 by default
+    int vignette;             // [Colour] Vignette (v11, B6): 0..100, the picture's corners and edges darker (vignette.h, in
+                              // exec.c vk_present_draw's colour pass); 0 (the default) off, not in the colour presets
+    int dof;                  // [Performance] DepthOfField (v11, B4: Bloom and it apart, as the MH4U, MH3U and MHXX ports): 0 the
+                              // blur of what is far away left out (nvn/vulkan/exec.c lowend_skipped); 1 (the default, by its
+                              // name in CONFIG_DEFAULT_VALUES) drawn. A file without it takes Bloom's (config.c g_dof_set)
+    int weapon_tree_reveal;   // [Hunting Aids] WeaponTreeReveal (v11, D4): the weapon tree's whole line named instead of the next
+                              // step as "?" (weapon_tree_view.h Build's reveal, weapon_tree_ui.cpp); 0 (the default) off
 } Config;
 // [Performance] LowEndHUD: Screen, the HUD at the screen's size up to 720 lines or twice the 3D picture's (as before); 720,
 // at most 720 lines; With3D, in the 3D picture itself, as without Low-end mode (no picture at the HUD's size, nothing to
@@ -347,7 +356,10 @@ enum { UPDATES_OFF, UPDATES_ON };  // (an older file's Ask and Auto: On; Never: 
 enum { THEME_GOLD, THEME_BLUE, THEME_HUNTER };  // [Application] Theme
 enum { UI_CENTER = 1, UI_21_9, UI_32_9, UI_EDGES };  // the middle 16:9, 21:9, 32:9, the picture's sides
 enum { FSR_UP_3, FSR_UP_4, FSR_UP_XESS };  // [Upscaler] Upscaler (a start-up setting: the device is made for it)
-enum { UPSCALE_SMOOTH, UPSCALE_SHARP, UPSCALE_FSR1 };  // [Display] UpscaleFilter (Config.upscale_sharp)
+enum { UPSCALE_SMOOTH, UPSCALE_SHARP, UPSCALE_FSR1, UPSCALE_SGSR1 };  // [Display] UpscaleFilter (Config.upscale_sharp)
+// (v11) FSR 1 and SGSR 1 (Snapdragon Game Super Resolution 1, one pass: exec.c vk_fsr1_scale) rebuild the edges as they
+// scale up, in the same place and the same way (the HUD's picture at the screen's size over a phone's 3D picture)
+#define UPSCALE_REBUILDS(f) ((f) == UPSCALE_FSR1 || (f) == UPSCALE_SGSR1)
 enum { FSR_NATIVE, FSR_QUALITY, FSR_BALANCED, FSR_PERFORMANCE, FSR_ULTRA_PERFORMANCE };  // output / render: 1, 1.5, 1.7, 2, 3
 
 extern Config g_config;
@@ -375,6 +387,12 @@ int config_lowend_scale(const Config *c, int mode);
 
 void config_load(void);  // before the window and the guest start
 void config_path(char *buf, size_t size);  // the settings file (MHGU_CONFIG, else mhgurecomp.ini)
+// (v11, B8: the suggestion "Extended heat limits") the heat limit, in heat_limit.txt beside the settings file ("high";
+// anything else or none: normal), a file of its own because the app's Java side writes it too (the builder's screen) and
+// reads it (BuilderService's heat rule, HeatLimit.java). High, a device with a fan: the game keeps the frames before the
+// heat (platform.h perf_set_high_heat) and the phone build allows more heat. Off as the app comes
+int config_heat_high(void);
+int config_heat_high_store(int high);  // 0 when it can't be written
 
 // The settings of the file, one row each (config.c g_settings): what reads, writes and checks them, and what the
 // settings menu (settings_panel.cpp) marks as needing a restart. Quest<number> entries ([Monster HP]) are apart: hp.quest.
@@ -455,12 +473,15 @@ int config_live_pause_background(void); // [Application] PauseInBackground
 int config_live_pause_menu(void);       // [Application] PauseInMenu
 int config_live_shadows(void);          // [Performance] Shadows
 int config_live_bloom(void);            // [Performance] Bloom
+int config_live_dof(void);              // [Performance] DepthOfField (v11)
 int config_live_frame_gen(void);        // [Graphics] FrameGen (nvn/vulkan/framegen.c)
 int config_live_upscale_sharp(void);    // [Display] UpscaleFilter: UPSCALE_* (nvn/vulkan/fsr.c, exec.c)
 float config_live_fsr1_sharpness(void); // [Display] FSR1Sharpness (nvn/vulkan/fsr.c)
 void config_upscale_test(int sharp);    // (tests: MHGU_CONTROL "upscale 0|1") as if saved, until the next save
 int config_live_grass(void);            // [Performance] Grass
 int config_live_near_leaves(void);      // [Performance] NearLeaves (nvn/vulkan/exec.c)
+int config_live_vignette(void);         // [Colour] Vignette (v11), the settings' draft while the menu previews the colour
+int config_live_weapon_tree_reveal(void);  // [Hunting Aids] WeaponTreeReveal (v11: weapon_tree_ui.cpp)
 int config_live_effects(void);          // [Performance] Effects
 int config_live_reverb(void);           // [Audio] Reverb
 int config_live_send_all_rewards(void); // [Quest Rewards] SendAllRewards (runtime/hle/rewards.c)

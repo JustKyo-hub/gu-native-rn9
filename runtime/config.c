@@ -63,7 +63,7 @@ _Static_assert(BIND_COMBO15 - BIND_COMBO1 + 1 == TOUCH_COMBOS, "a keybind for ea
 #define CONFIG_DEFAULT_FXAA 1
 #endif
 #define CONFIG_DEFAULT_VALUES DISPLAY_BORDERLESS, CONFIG_DEFAULT_SIZE, 0, 0, 60, 1, 1, CONFIG_DEFAULT_FXAA, FACE_POSITION, 39500, "", 0, 1, 1, {{1, 1, 1, 1}, 2}, 1.0f, 0.0f, 1.0f, UI_CENTER, 1, 100, 0, 0, 100, MENU_CONFIRM_ORIGINAL, 1, 0, FSR_NATIVE, 0.8f, 0.8f, 1, 0.9f, 1, FSR_UP_3, UPDATES_ON, 1, 1.0f, 0, COMBO_LENIENT, "", "", "/", FXAA_ORIGINAL, 0, DEFAULT_BINDS, THEME_HUNTER, 1, 1, 1, TOUCH_AUTO, 1, 1.0f, 0.8f, 100, 1, 1, 0, 1, 0, 1, \
-    1, 0, 1, 1, TOUCH_SHOW_DEFAULT, 0, {{0}}, {PADB_NONE}, "Auto", 0, 1, 1, 1, 0, 1, {{0}}, {{0}}, 0, 1.0f, 1, .end_wait_hold = 1.0f
+    1, 0, 1, 1, TOUCH_SHOW_DEFAULT, 0, {{0}}, {PADB_NONE}, "Auto", 0, 1, 1, 1, 0, 1, {{0}}, {{0}}, 0, 1.0f, 1, .end_wait_hold = 1.0f, .dof = 1
 // (in Config's order, config.h: a new field there needs its value here, in its place - shadows, adreno_fix, bloom, reverb before
 // touch_show: without them the touch buttons' defaults moved two places and most buttons were off; after touch_show the
 // thank-you not shown yet, then the combined buttons, none, gpu, the menu's hint not seen yet, the mouse in the game's
@@ -111,11 +111,12 @@ static const char DEFAULT_INI[] =
     "RenderScale = 100\n"
     "\n"
     "; How a 3D picture smaller than the screen (RenderScale below 100, a smaller RenderResolution) is scaled up to it:\n"
-    "; Smooth (blended, softer), Sharp (nearest: each of its pixels a sharp block) or FSR1 (AMD FidelityFX Super\n"
-    "; Resolution 1: edges rebuilt and sharpened, the HUD drawn sharp over the 3D picture). Not used with FSR\n"
+    "; Smooth (blended, softer), Sharp (nearest: each of its pixels a sharp block), FSR1 (AMD FidelityFX Super\n"
+    "; Resolution 1: edges rebuilt and sharpened, the HUD drawn sharp over the 3D picture) or SGSR1 (Snapdragon Game\n"
+    "; Super Resolution 1: the same in one pass, lighter). Not used with FSR\n"
     "; Default: Smooth\n"
     "UpscaleFilter = Smooth\n"
-    "; With UpscaleFilter FSR1: how much it sharpens, between 0.0 and 1.0\n"
+    "; With UpscaleFilter FSR1 or SGSR1: how much it sharpens, between 0.0 and 1.0\n"
     "; Default: 0.8\n"
     "FSR1Sharpness = 0.8\n"
     "\n"
@@ -264,6 +265,8 @@ static const char DEFAULT_INI[] =
     "Contrast = 0\n"
     "Saturation = 0\n"
     "Gamma = 0\n"
+    "; Vignette: the picture's corners and edges darker, as a camera's lens, between 0 (off) and 100. Not in the presets\n"
+    "Vignette = 0\n"
     "; Presets (the menu's Colour page: Use, Save the current colour here, Clear): the seven above kept to come back to,\n"
     "; in their order (Hue, Temperature, Tint, Brightness, Contrast, Saturation, Gamma) separated by commas, as in\n"
     "; 10,-15,0,0,5,-20,0. Empty: nothing kept. Not the HDR output\n"
@@ -329,9 +332,14 @@ static const char DEFAULT_INI[] =
     "; Default: On\n"
     "Shadows = On\n"
     "\n"
-    "; The glow around lights and the blur of what is far away (bloom and depth of field). Off: faster on a weak GPU\n"
+    "; The glow around lights (bloom). Off: a little faster on a weak GPU\n"
     "; Default: On\n"
     "Bloom = On\n"
+    "\n"
+    "; The blur of what is far away and out of focus (depth of field). Off: a little faster on a weak GPU; with Bloom off\n"
+    "; too, the passes both share are left out, faster still\n"
+    "; Default: On\n"
+    "DepthOfField = On\n"
     "\n"
     "; The grass fields of the maps, as the tall grass of the Marshland's area 8 (the plants that are part of a map's\n"
     "; ground stay). Off: faster where there is a lot of it on a weak GPU\n"
@@ -899,6 +907,31 @@ static const char DEFAULT_INI[] =
 #endif
     ;
 
+// (v11) heat_limit.txt beside the settings file (config.h config_heat_high)
+static void heat_limit_path(char *buf, size_t size) {
+    char ini[1024];
+    config_path(ini, sizeof ini);
+    const char *slash = strrchr(ini, '/'), *back = strrchr(ini, '\\');
+    if (back && (!slash || back > slash)) slash = back;
+    snprintf(buf, size, "%.*sheat_limit.txt", slash ? (int)(slash - ini + 1) : 0, ini);
+}
+int config_heat_high(void) {
+    char path[1100], word[16] = {0};
+    heat_limit_path(path, sizeof path);
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    const int n = fscanf(f, "%15s", word);
+    fclose(f);
+    return n == 1 && (!strcmp(word, "high") || !strcmp(word, "High") || !strcmp(word, "HIGH"));
+}
+int config_heat_high_store(int high) {
+    char path[1100];
+    heat_limit_path(path, sizeof path);
+    FILE *f = fopen(path, "w");
+    if (!f) return 0;
+    const int ok = fputs(high ? "high\n" : "normal\n", f) >= 0;
+    return fclose(f) == 0 && ok;
+}
 void config_path(char *buf, size_t size) {
     const char *e = getenv("MHGU_CONFIG");
     if (e && *e) { snprintf(buf, size, "%s", e); return; }
@@ -1033,7 +1066,7 @@ const ConfigSetting g_settings[] = {
     {"Display", "Resolution", SET_SIZE, F(width), F(height), 0, 0, "Desktop|auto", NULL, true, ERR_SIZE},
     {"Display", "RenderResolution", SET_SIZE, F(render_w), F(render_h), 0, 0, "Auto", NULL, true, ERR_SIZE},
     {"Display", "RenderScale", SET_INT, F(render_scale), 0, RENDER_SCALE_MIN, RENDER_SCALE_MAX, NULL, NULL, true, ERR_SIZE},
-    {"Display", "UpscaleFilter", SET_CHOICE, F(upscale_sharp), 0, 0, 0, "Smooth|linear|bilinear,Sharp|nearest|point,FSR1|easu", NULL,
+    {"Display", "UpscaleFilter", SET_CHOICE, F(upscale_sharp), 0, 0, 0, "Smooth|linear|bilinear,Sharp|nearest|point,FSR1|easu,SGSR1|sgsr", NULL,
      false, ERR_MISC},
     {"Display", "FSR1Sharpness", SET_FLOAT, F(fsr1_sharpness), 0, 0.0f, 1.0f, NULL, NULL, false, ERR_MISC},
     {"Display", "AspectRatio", SET_ASPECT, F(aspect_ratio), 0, 0.5f, 10.0f, NULL, NULL, true, ERR_ASPECT},
@@ -1069,6 +1102,7 @@ const ConfigSetting g_settings[] = {
     {"Colour", "Contrast", SET_INT, F(colour_contrast), 0, -100, 100, NULL, NULL, false, ERR_COLOUR},
     {"Colour", "Saturation", SET_INT, F(colour_saturation), 0, -100, 100, NULL, NULL, false, ERR_COLOUR},
     {"Colour", "Gamma", SET_INT, F(colour_gamma), 0, -100, 100, NULL, NULL, false, ERR_COLOUR},
+    {"Colour", "Vignette", SET_INT, F(vignette), 0, 0, 100, NULL, NULL, false, "Vignette must be 0 to 100."},  // (v11)
     {"Colour", "Preset1", SET_TEXT, F(colour_preset[0]), sizeof g_config.colour_preset[0], 0, 0, NULL, NULL, false, ERR_COLOUR},
     {"Colour", "Preset2", SET_TEXT, F(colour_preset[1]), sizeof g_config.colour_preset[1], 0, 0, NULL, NULL, false, ERR_COLOUR},
     {"Colour", "Preset3", SET_TEXT, F(colour_preset[2]), sizeof g_config.colour_preset[2], 0, 0, NULL, NULL, false, ERR_COLOUR},
@@ -1088,6 +1122,7 @@ const ConfigSetting g_settings[] = {
     ON_OFF("Performance", "NearLeaves", near_leaves, false),  // (fix1208)
     ON_OFF("Performance", "Effects", effects, false),
     ON_OFF("Performance", "Bloom", bloom, false),
+    ON_OFF("Performance", "DepthOfField", dof, false),  // (v11, B4)
     {"Performance", "AdrenoFix", SET_CHOICE, F(adreno_fix), 0, 0, 0, "Auto,Off", NULL, true, ERR_MISC},
 #ifdef __ANDROID__
     ON_OFF("Performance", "ShowStats", show_stats, false),
@@ -1208,6 +1243,7 @@ const ConfigSetting g_settings[] = {
      ERR_MISC},
     ON_OFF("Hunting Aids", "MonstersOnMap", monsters_on_map, false),  // (runtime/hle/huntaids.c, each frame)
     ON_OFF("Hunting Aids", "DamageNumbers", damage_numbers, false),
+    ON_OFF("Hunting Aids", "WeaponTreeReveal", weapon_tree_reveal, false),  // (v11, D4)
     {"Hunting Aids", "DamageNumberSize", SET_CHOICE, F(number_size), 0, 0, 0, "Small,Medium,Large", number_size_values,
      false, ERR_MISC},
     {"Hunting Aids", "DamageNumberColour", SET_CHOICE, F(number_colour), 0, 0, 0,
@@ -1559,7 +1595,7 @@ bool config_help(const char *key, char *buf, size_t size) {
 
 static int desktop_w, desktop_h;
 static bool render_auto = true;
-static bool g_shadows_set, g_bloom_set;  // (the file says Shadows / Bloom: an older one doesn't, and LowEnd then takes them off)
+static bool g_shadows_set, g_bloom_set, g_dof_set;  // (the file says Shadows / Bloom: an older one doesn't, and LowEnd then takes them off)
 static bool g_lock_buttons_set;          // (it says LockOnButtons: one of 0.1.8 or before doesn't)
 
 static void set_key(const char *key, char *val, int line) {
@@ -1603,6 +1639,7 @@ static void set_key(const char *key, char *val, int line) {
     if (!s) { LOG("[config] line %d: unknown setting \"%s\" (ignored)\n", line, key); return; }
     if (s->field == offsetof(Config, shadows)) g_shadows_set = true;
     if (s->field == offsetof(Config, bloom)) g_bloom_set = true;
+    if (s->field == offsetof(Config, dof)) g_dof_set = true;
     if (s->field == offsetof(Config, lock_buttons)) g_lock_buttons_set = true;
     if (!config_parse(s, val, &g_config))
         LOG("[config] line %d: \"%s\" is not a value %s takes; using the default\n", line, val, key);
@@ -1846,6 +1883,7 @@ void config_load(void) {
     if (f && !g_shadows_set && g_config.low_end >= LOW_END_TOASTER) g_config.shadows = 0;
 #endif
     if (f && !g_bloom_set && g_config.low_end) g_config.bloom = 0;  // (LowEnd alone left the bloom out up to 0.1.6)
+    if (f && !g_dof_set) g_config.dof = g_config.bloom;  // (v11: up to 1.0.2.7 one switch, Bloom, was both)
     // (L and the target button, off by default up to 0.1.8, when a tap on the target camera's icon turned the lock-on: the
     // icons take no taps now, so a file of then gets both, once; the next save writes LockOnButtons and keeps the choice)
     if (f && (!g_lock_buttons_set || !g_config.lock_buttons)) {
@@ -1909,6 +1947,7 @@ void config_load(void) {
     // MHGU_SHADOWS=0|1, MHGU_BLOOM=0|1, MHGU_GRASS=0|1, MHGU_FPS_LIMIT=<fps>; not saved)
     if ((e = getenv("MHGU_LOWEND"))) g_config.low_end = atoi(e) < 0 ? 0 : atoi(e) > LOW_END_BRICK ? LOW_END_BRICK : atoi(e);
     if ((e = getenv("MHGU_BLOOM"))) g_config.bloom = atoi(e) != 0, config_live_test(&g_config);
+    if ((e = getenv("MHGU_DOF"))) g_config.dof = atoi(e) != 0, config_live_test(&g_config);  // (v11, tests)
     if ((e = getenv("MHGU_GRASS"))) g_config.grass = atoi(e) != 0, config_live_test(&g_config);
     if ((e = getenv("MHGU_NEARLEAVES"))) g_config.near_leaves = atoi(e) != 0, config_live_test(&g_config);  // (tests)
     if ((e = getenv("MHGU_EFFECTS"))) g_config.effects = atoi(e) != 0, config_live_test(&g_config);
@@ -1986,7 +2025,7 @@ void config_load(void) {
                 "the player's own risk)\n", s, w, h, tw, th);
 #ifdef __ANDROID__
         if (g_config.low_end && !g_config.fsr && s < 100) lowend_hud(h, tw, th, aspect);
-        else if (g_config.upscale_sharp == UPSCALE_FSR1 && !g_config.fsr && s < 100) fsr1_hud(w, h, tw, th, aspect);
+        else if (UPSCALE_REBUILDS(g_config.upscale_sharp) && !g_config.fsr && s < 100) fsr1_hud(w, h, tw, th, aspect);
 #else
         // (a desktop, any RenderScale below 100 with or without Low-end mode: the HUD and the text stay sharp over the
         // smaller 3D picture, drawn at the screen's whole size (fsr.c's plain scaling, vk_fsr_init). A PC's GPU affords
@@ -2023,7 +2062,7 @@ void config_load(void) {
         adreno_floor(tw, th, aspect, &w, &h);
         LOG("[config] RenderResolution: the 3D picture at %dx%d (screen %dx%d)\n", w, h, tw, th);
         if (g_config.low_end && !g_config.fsr && h < th) lowend_hud(h, tw, th, aspect);  // (as a percent's)
-        else if (g_config.upscale_sharp == UPSCALE_FSR1 && !g_config.fsr && h < th) fsr1_hud(w, h, tw, th, aspect);
+        else if (UPSCALE_REBUILDS(g_config.upscale_sharp) && !g_config.fsr && h < th) fsr1_hud(w, h, tw, th, aspect);
 #endif
     }
     {   // ([Display] UpscaleFilter's: FSR off and a 3D picture smaller than at 100%, what the filter scales up; the HUD at
@@ -2034,7 +2073,7 @@ void config_load(void) {
         g_scaled_3d = !g_config.fsr && (w < fw || h < fh);
         if (g_scaled_3d && g_config.upscale_sharp == UPSCALE_SHARP)
             LOG("[config] UpscaleFilter Sharp: the %dx%d 3D picture scaled up by its nearest pixels\n", w, h);
-        if (g_scaled_3d && g_config.upscale_sharp == UPSCALE_FSR1)
+        if (g_scaled_3d && UPSCALE_REBUILDS(g_config.upscale_sharp))
             LOG("[config] UpscaleFilter FSR1: the %dx%d 3D picture scaled up by FSR 1 (EASU, then RCAS at %.2f) under the "
                 "HUD\n", w, h, g_config.fsr1_sharpness);
     }
