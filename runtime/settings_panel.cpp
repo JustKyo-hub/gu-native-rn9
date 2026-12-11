@@ -6486,7 +6486,7 @@ float chat_solid(int which) { return chat::opacity(which) / 100.f; }
 // (the window's background: the chat's options page at least as solid as the window came, so it reads whatever it is set to)
 float chat_window_solid() { return chat_options() ? std::max(.6f, chat_solid(chat::OPACITY_WINDOW)) : chat_solid(chat::OPACITY_WINDOW); }  // (1.0.2: the chat's options, 0 to 1)
 struct ChatDrag {
-    int mode = 0;            // 1: moved by its header, 2: sized by its corner
+    int mode = 0;            // 1: moved by its header, 2: sized by its right corner, 3: by its left one
     ImVec2 grab, pos, size;  // where the finger landed, and the window then
     ImVec2 now_pos, now_size;
     bool moved = false;
@@ -6555,34 +6555,51 @@ void chat_window_rect(const ImGuiViewport *vp, ImVec2 *at, ImVec2 *size) {
         size->y = std::max(H * .2f, keyboard_top(vp) - vp->WorkPos.y - H * .01f);
     }
 }
-// Its header (but its buttons) moves it, its corner sizes it: where the finger has it until it lets go, then kept. The
-// corner's grip drawn as three short rules, as a window's
+// Its header (but its buttons) moves it, either bottom corner sizes it (1.1: both corners, each a thumb's square - CHAT_GRIP
+// of the screen's height at least - where a press is the grip's, not a tap of the row or a drag of the lines under it): where
+// the finger has it until it lets go, then kept. Each corner's grip drawn as three short rules, as a window's; the left one
+// keeps the window's right edge where it was
+const float CHAT_GRIP = .12f;
 void chat_window_handles(ImGuiWindow *win, const ImGuiViewport *vp, const ImRect &header, float frame, float line, const Look &k,
                          bool busy) {
     ImDrawList *dl = win->DrawList;
-    const float H = vp->WorkSize.y, g = std::max(.05f * H, line * 10);
-    const ImVec2 c(win->Pos.x + win->Size.x - frame - line, win->Pos.y + win->Size.y - frame - line);
-    const ImRect corner(c.x - g * 1.25f, c.y - g * 1.25f, c.x + frame + line, c.y + frame + line);  // (a thumb's room)
-    chat_claim(corner);  // (afloat: the grip is the window's)
+    const float H = vp->WorkSize.y, g = std::max(.065f * H, line * 12), t = std::max(CHAT_GRIP * H, g * 1.6f);
+    const float x0 = win->Pos.x, x1 = win->Pos.x + win->Size.x, y1 = win->Pos.y + win->Size.y, in = frame + line;
+    const ImRect right(x1 - t, y1 - t, x1 + frame, y1 + frame), left(x0 - frame, y1 - t, x0 + t, y1 + frame);
+    chat_claim(right);  // (afloat: the grips are the window's)
+    chat_claim(left);
     ChatDrag &d = g_chat_drag;
     ImGuiIO &io = ImGui::GetIO();
     if (!d.mode && !busy && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        d.mode = corner.Contains(io.MousePos) ? 2 : header.Contains(io.MousePos) ? 1 : 0;
+        d.mode = right.Contains(io.MousePos) ? 2 : left.Contains(io.MousePos) ? 3 : header.Contains(io.MousePos) ? 1 : 0;
         d.grab = io.MousePos, d.pos = d.now_pos = win->Pos, d.size = d.now_size = win->Size, d.moved = false;
+        if (d.mode >= 2) {  // (a grip's press: the row under it not tapped, the lines not dragged)
+            ImGui::ClearActiveID();
+            s.swallow = true;
+            s.drag = Drag();
+        }
     }
+    const float rule = std::max(1.5f, line * .8f);
     for (int i = 1; i <= 3; i++) {
         const float q = g * i / 3.f;
-        dl->AddLine(ImVec2(c.x - q, c.y), ImVec2(c.x, c.y - q), d.mode == 2 ? k.glow : fade(k.rule, .85f), std::max(1.5f, line * .8f));
+        dl->AddLine(ImVec2(x1 - in - q, y1 - in), ImVec2(x1 - in, y1 - in - q), d.mode == 2 ? k.glow : fade(k.rule, .85f), rule);
+        dl->AddLine(ImVec2(x0 + in + q, y1 - in), ImVec2(x0 + in, y1 - in - q), d.mode == 3 ? k.glow : fade(k.rule, .85f), rule);
     }
     if (!d.mode)
         return;
     const ImVec2 by(io.MousePos.x - d.grab.x, io.MousePos.y - d.grab.y);
-    if (d.mode == 1)
+    if (d.mode == 1) {
         d.now_pos = ImVec2(d.pos.x + by.x, d.pos.y + by.y);
-    else
+    } else if (d.mode == 2) {
         d.now_size = ImVec2(d.size.x + by.x, d.size.y + by.y);
+    } else {  // (the left corner: wider to the left, the right edge where it was)
+        const float edge = d.pos.x + d.size.x;
+        const float w = std::clamp(d.size.x - by.x, std::min(vp->WorkSize.x, CHAT_MIN_W * H), std::max(1.f, edge - vp->WorkPos.x));
+        d.now_size = ImVec2(w, d.size.y + by.y);
+        d.now_pos = ImVec2(edge - w, d.pos.y);
+    }
     chat_window_fit(vp, &d.now_pos, &d.now_size);
-    d.moved |= by.x * by.x + by.y * by.y > .0001f * H * H;  // (a tap on the header or the grip alone: nothing kept)
+    d.moved |= by.x * by.x + by.y * by.y > .0001f * H * H;  // (a tap on the header or a grip alone: nothing kept)
     if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
         return;
     d.mode = 0;  // (let go: kept)
