@@ -103,9 +103,13 @@ bool weapon_aim_action(uint32_t h) {
 // Fire is held: 4 s seen on the PC), not only its first 1.5 s. 1.1 (Discord 1580596432895741992): the bow's draw walked
 // (0010:005, the gyro went off there) and stopped again is still that draw; a bowgun's shot from its aim (0010:112 seen,
 // off at each shot) keeps it, and its aim's own actions count whatever camera is up (back from a shot, 0001:048 with the
-// hunt camera's handler running: off, and on again only after a walk or another shot)
+// hunt camera's handler running: off, and on again only after a walk or another shot). The bow's draw, every action of
+// it seen on an RG406V with Fire held (2026-12-11, the gyro went off on the walk): 002 the draw standing, 013 walked (the
+// charge goes on while walking, 005 and 001 by turns as it walks on), 003 as the walk stops with Fire still held, then
+// 0010:000 for half a second and 005 again; 001 the shot. A dodge is 0001:006 or 056, never one of these
 bool weapon_gyro_aiming(uint32_t h, uint64_t now_ns) {
     static uint64_t in_012, aim_ns, gun_ns;  // (0010:012 since then; the aiming mode last seen; a bowgun's aim last seen)
+    static uint64_t stop_ns;         // (0010:003, a walked draw stopping, last seen: its 0010:000 after it is still the draw)
     static bool drawing;             // (a draw or its shot begun from the aiming mode, going on)
     int ranged = weapon_ranged(h);
     if (!ranged || !(LD8(h + PL_FLAGS) & 1)) return drawing = false;
@@ -115,7 +119,10 @@ bool weapon_gyro_aiming(uint32_t h, uint64_t now_ns) {
         if (aim) gun_ns = now_ns;
         return aim || (st == 0x10 && gun_ns && now_ns - gun_ns < 1500000000ull);  // (a shot from the aim: its move)
     }
-    bool mode = st == 0x10 && no == 12, shot = st == 0x10 && (no == 1 || no == 2 || no == 5);
+    bool mode = st == 0x10 && no == 12;
+    bool shot = st == 0x10 && (no == 1 || no == 2 || no == 3 || no == 5 || no == 13);
+    if (st == 0x10 && no == 3) stop_ns = now_ns;
+    if (st == 0x10 && no == 0 && stop_ns && now_ns - stop_ns < 1000000000ull) shot = true;  // (the stop's pause, Fire held)
     if (!mode) in_012 = 0;
     else if (!in_012) in_012 = now_ns;
     if (mode && now_ns - in_012 >= 150000000ull) aim_ns = now_ns;
