@@ -384,15 +384,17 @@ static void pick_device(void) {
 #ifdef __ANDROID__
     {   // (config.c adreno_old_driver: the GPU of this start, for the next one's 3D size, which is set before the device)
         extern bool gpu_driver_custom(void);
-        extern bool config_adreno_floor_missed(uint32_t vendor, uint32_t api, bool custom);
+        extern bool config_adreno_floor_missed(uint32_t vendor, uint32_t device, uint32_t api, uint32_t driver, bool custom);
         mkdir("cache", 0755);
         FILE *f = fopen("cache/gpu_last.txt", "w");
         if (f) {
-            fprintf(f, "%x %x %x %d\n", g_vk.props.vendorID, g_vk.props.deviceID, g_vk.props.apiVersion, gpu_driver_custom() ? 1 : 0);
+            fprintf(f, "%x %x %x %d %x\n", g_vk.props.vendorID, g_vk.props.deviceID, g_vk.props.apiVersion, gpu_driver_custom() ? 1 : 0,
+                    g_vk.props.driverVersion);
             fclose(f);
         }
-        if (config_adreno_floor_missed(g_vk.props.vendorID, g_vk.props.apiVersion, gpu_driver_custom()))
-            LOG("[vk] AdrenoFix: this Adreno's system driver is older than Vulkan 1.1.128: from the next start the 3D picture is "
+        if (config_adreno_floor_missed(g_vk.props.vendorID, g_vk.props.deviceID, g_vk.props.apiVersion, g_vk.props.driverVersion,
+                                       gpu_driver_custom()))
+            LOG("[vk] AdrenoFix: this Adreno's system driver needs it: from the next start the 3D picture is "
                 "at least 720 lines tall\n");
     }
 #endif

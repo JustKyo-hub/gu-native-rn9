@@ -1751,29 +1751,35 @@ static void append_missing_sections(const char *path, const char *seen) {
 // device is made, so the GPU is the one the last start used (cache/gpu_last.txt, device.c pick_device): the first start on
 // such a phone says so in the log and the next one has it. A driver of the player's own (Turnip) has none of it.
 static bool g_adreno_floor_wanted, g_adreno_floor_applied;
-static bool adreno_old_driver(uint32_t vendor, uint32_t api, bool custom) {
-    return vendor == 0x5143u && api < ((1u << 22) | (1u << 12) | 128u) && !custom;
+// (1.1) Also an Adreno 610 or 618 on its V@05xx system driver (Vulkan 1.1.128, a Qualcomm driver 512.502.0): the GPU device
+// lost below 720 lines, at 396x182 and 1200x540 in this port's logs, and in the MH4U, MH3U and MHXX ports' at 1x and 2x the
+// console's (27 logs, all on V@0502), never at their 3x floor (720 lines); none on its V@0615 drivers
+static bool adreno_old_driver(uint32_t vendor, uint32_t device, uint32_t api, uint32_t driver, bool custom) {
+    if (vendor != 0x5143u || custom) return false;
+    if (api < ((1u << 22) | (1u << 12) | 128u)) return true;
+    bool lost_below_720 = (device >> 8) == 0x060100u || (device >> 8) == 0x060108u;  // (the 610's 0x6010001, the 618's 0x6010800)
+    return lost_below_720 && api < (1u << 22 | 2u << 12) && (driver >> 22) == 512u && ((driver >> 12) & 0x3ffu) < 600u;
 }
 static void adreno_floor(int tw, int th, float aspect, int *w, int *h) {
     int target = th < 720 ? th : 720;
     if (g_config.adreno_fix || *h >= target) return;  // (AdrenoFix Off, or tall enough already)
     g_adreno_floor_wanted = true;
-    unsigned vendor = 0, device = 0, api = 0;
+    unsigned vendor = 0, device = 0, api = 0, driver = 0;
     int custom = 1;
     FILE *f = fopen("cache/gpu_last.txt", "r");
-    bool known = f && fscanf(f, "%x %x %x %d", &vendor, &device, &api, &custom) == 4;
+    bool known = f && fscanf(f, "%x %x %x %d %x", &vendor, &device, &api, &custom, &driver) >= 4;  // (the driver: 1.1 on)
     if (f) fclose(f);
-    if (!known || !adreno_old_driver(vendor, api, custom != 0)) return;
+    if (!known || !adreno_old_driver(vendor, device, api, driver, custom != 0)) return;
     int sw = *w, sh = *h;
     fit_aspect(tw * target / th, target, aspect, w, h);
     g_adreno_floor_applied = true;
-    LOG("[config] AdrenoFix: the 3D picture at %dx%d, not %dx%d: an Adreno (%x) on a system driver older than Vulkan 1.1.128 "
-        "(%u.%u.%u) shows whole frames in one colour below 720 lines\n", *w, *h, sw, sh, device, api >> 22, (api >> 12) & 0x3ffu,
-        api & 0xfffu);
+    LOG("[config] AdrenoFix: the 3D picture at %dx%d, not %dx%d: an Adreno (%x) on its system driver (Vulkan %u.%u.%u, V@%04u) "
+        "shows whole frames in one colour or loses the GPU below 720 lines\n", *w, *h, sw, sh, device, api >> 22,
+        (api >> 12) & 0x3ffu, api & 0xfffu, (driver >> 12) & 0x3ffu);
 }
 // (device.c) this start's GPU wants the floor and this start's size was set without it (the first start, or another GPU)
-bool config_adreno_floor_missed(uint32_t vendor, uint32_t api, bool custom) {
-    return adreno_old_driver(vendor, api, custom) && g_adreno_floor_wanted && !g_adreno_floor_applied;
+bool config_adreno_floor_missed(uint32_t vendor, uint32_t device, uint32_t api, uint32_t driver, bool custom) {
+    return adreno_old_driver(vendor, device, api, driver, custom) && g_adreno_floor_wanted && !g_adreno_floor_applied;
 }
 #endif
 
