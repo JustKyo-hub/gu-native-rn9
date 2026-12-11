@@ -473,6 +473,41 @@ static bool hook_in_plugin(const Module *m, uint32_t target, uint32_t detour, bo
 }
 
 // false: nothing was hooked (logged), whatever the caller's original pointer says; *tramp: the original (0: none wanted)
+// (1.1) A plugin that chains onto another plugin's hook may accept the entry's Forge jump only when it points where this
+// port loaded plugins up to 1.0.2.7, PLUGIN_BASE..PLUGIN_LEGACY_END (HuntLog: combined/src/hook_policy.rs; else
+// "unknown instructions ... hooks skipped"), while the plugin that made a hook may check that the entry holds its own
+// detour right after (HuntLog's hook_created). So a hook whose detour lies outside that range (a plugin past 12 MiB of
+// the first region, or in the second one) keeps it until the plugin that made it returns, then - before any plugin is
+// called again - gets a thunk in FORGE_THUNKS (`ldr pc, [pc, #-4]; .word detour`) and the entry's second word points
+// to the thunk. The game's calls still go to the detour (the function hook), interpreted code through the thunk
+static uint32_t thunk_next = FORGE_THUNKS;
+static struct { uint32_t target, detour; } unsettled[1024];
+static int nunsettled;  // (forge_lock)
+static void hook_note(uint32_t target, uint32_t detour) {  // (forge_lock held)
+    if (detour >= PLUGIN_BASE && detour < PLUGIN_LEGACY_END) return;
+    if (nunsettled < (int)(sizeof unsettled / sizeof *unsettled))
+        unsettled[nunsettled].target = target, unsettled[nunsettled].detour = detour, nunsettled++;
+}
+static void hooks_settle(void) {
+    pthread_mutex_lock(&forge_lock);
+    for (int i = 0; i < nunsettled; i++) {
+        const uint32_t t = unsettled[i].target, d = unsettled[i].detour;
+        if (LD32(t) != 0xE51FF004u || LD32(t + 4) != d) continue;  // (hooked again or patched since: as it is now)
+        if (thunk_next + 8 > FORGE_THUNKS_END) {
+            flog(3, "No room left for hook thunks: main+%x keeps its jump to %08x", t - main_text, d);
+            break;
+        }
+        const uint32_t th = thunk_next;
+        thunk_next += 8;
+        ST32(th, 0xE51FF004u);  // ldr pc, [pc, #-4]
+        ST32(th + 4, d);
+        ST32(t + 4, th);
+        if (log_level == 0) LOG("[forge] hook main+%x: its jump through %08x to %08x\n", t - main_text, th, d);
+    }
+    nunsettled = 0;
+    pthread_mutex_unlock(&forge_lock);
+}
+
 static bool hook_install(uint32_t target, uint32_t detour, bool want_orig, uint32_t *tramp) {
     *tramp = 0;
     if (!target || !detour) {
@@ -515,6 +550,7 @@ static bool hook_install(uint32_t target, uint32_t detour, bool want_orig, uint3
     fnhook_keep_entry(target, LD32(target), LD32(target + 4));  // (interpreted, the function runs its own words)
     ST32(target, 0xE51FF004u);
     ST32(target + 4, detour);
+    hook_note(target, detour);
     pthread_mutex_unlock(&forge_lock);
     if (!fnhook_set(target, detour)) {  // (the room was checked: only a race can get here)
         flog(3, "Failed to hook %08x", target);
@@ -1237,7 +1273,11 @@ HLE_FUNC("__aeabi_read_tp", f_read_tp) {
 // ------------------------------------------------------------------ plugins
 void forge_plugins_imgui(Cpu *c, int which, uint32_t a0, uint32_t a1, uint32_t a2) {
     for (int i = 0; i < nplugins; i++)
-        if (plugins[i].active && plugins[i].on_imgui[which]) gcall(c, plugins[i].on_imgui[which], a0, a1, a2, 0);
+        if (plugins[i].active && plugins[i].on_imgui[which]) {
+            hooks_settle();
+            gcall(c, plugins[i].on_imgui[which], a0, a1, a2, 0);
+        }
+    hooks_settle();
 }
 
 const char *forge_version(void) { return FORGE_VERSION_STRING; }
@@ -1312,6 +1352,7 @@ static void app_run(Cpu *c) {
             flog(2, "Plugin app:/nativeNX/plugins/%s does not have a forge_onLoad function, skipping", p->name);
             continue;
         }
+        hooks_settle();
         gcall(c, p->on_load, p->param, 0, 0, 0);
         ST8(p->param + 69, 0);  // (the name is a C string)
         uint32_t major = LD16(p->param), minor = LD16(p->param + 2), patch = LD16(p->param + 4);
@@ -1324,9 +1365,11 @@ static void app_run(Cpu *c) {
         (void)patch;
         if (p->on_init) {
             flog(0, "Initializing plugin app:/nativeNX/plugins/%s", p->name);
+            hooks_settle();
             gcall(c, p->on_init, 0, 0, 0, 0);
         }
     }
+    hooks_settle();
     plugins_started = true;
     fs_test(c);
     memcpy(c->r, args, sizeof args);
@@ -1343,8 +1386,10 @@ static void frame_update(Cpu *c) {
         if (!plugins[i].active || !plugins[i].on_update) continue;
         c->v.f[0] = dt;  // (plugins are softfp, as Forge: the float in r0; s0 too, for any built hard-float)
         memcpy(&c->r[0], &dt, 4);
+        hooks_settle();
         guest_call(c, plugins[i].on_update);
     }
+    hooks_settle();
     input_frame();  // (Forge reads the input when it draws, after the updates: the plugins' view is the last frame's)
     overlay_frame(c);
     if (HITCH_ON) hitch_frame(HT_UPDATE, dt);  // ((debug) MHGU_HITCHLOG: the game's frame, runtime/hitchlog.c)
@@ -1526,6 +1571,8 @@ static void forge_map_regions(void) {
     static bool done;
     if (done) return;
     done = true;
+    kernel_map_region(FORGE_THUNKS, FORGE_THUNKS_END - FORGE_THUNKS, 3, 5);  // (1.1: hooks_settle)
+    interp_add_range(FORGE_THUNKS, FORGE_THUNKS_END);
     kernel_map_region(FORGE_TRAMP, FORGE_STUBS - FORGE_TRAMP, 3, 5);
     kernel_map_region(FORGE_STUBS, FORGE_END - FORGE_STUBS, 3, 5);
     interp_add_range(FORGE_STUBS, FORGE_END);
@@ -1570,7 +1617,7 @@ void forge_init(void) {
         if (d) closedir(d);
     }
     str_savedata = gstring("savedata");
-    uint32_t at = PLUGIN_BASE, first_used = 0, first_end = PLUGIN_END;
+    uint32_t at = FORGE_THUNKS_END, first_used = 0, first_end = PLUGIN_END;  // (1.1: the hook thunks first)
     bool second = false;  // (1.1: the first region full - the next plugins in PLUGIN2_BASE..PLUGIN2_END, rt.h)
     const char *first_kib = getenv("MHGU_FORGE_FIRST_KIB");  // ((debug) the first region smaller: the second one's test)
     if (first_kib && atoi(first_kib) > 0 && (uint32_t)atoi(first_kib) < (PLUGIN_END - PLUGIN_BASE) >> 10)
