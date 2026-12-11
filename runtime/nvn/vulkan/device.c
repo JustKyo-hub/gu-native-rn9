@@ -1240,7 +1240,10 @@ int vk_v11_switches(void) {
         LOG("[perf] a Vulkan 1.1 driver%s: %s\n", fam == V11_ALL ? " on an Adreno" : fam == V11_NONE ? " on a Mali" : "",
             fam == V11_ALL    ? "0.1.9's render switches on, as with a newer driver"
             : fam == V11_NONE ? "IPA, VSTRIM, DYNUBO, RODEPTH, SHADOW_CLEAR, FXAA_COPYDRAW and HUDSTART_FUSE off unless set"
-                              : "VSTRIM, DYNUBO, RODEPTH, SHADOW_CLEAR, FXAA_COPYDRAW and HUDSTART_FUSE off unless set");
+                              : vk_gpu_powervr()
+                                    ? "VSTRIM, DYNUBO, RODEPTH and SHADOW_CLEAR off unless set; FXAA_COPYDRAW and HUDSTART_FUSE's "
+                                      "H' on (a PowerVR: its transfer queue)"
+                                    : "VSTRIM, DYNUBO, RODEPTH, SHADOW_CLEAR, FXAA_COPYDRAW and HUDSTART_FUSE off unless set");
     }
     return fam;
 }
