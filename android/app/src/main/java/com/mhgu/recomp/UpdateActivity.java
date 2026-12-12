@@ -506,7 +506,14 @@ public class UpdateActivity extends Activity {
             String m = message == null || message.isEmpty() ? "" : " (" + message + ")";
             switch (status) {
                 case PackageInstaller.STATUS_FAILURE_ABORTED:
-                    a.failure = es ? "Cancelaste la instalación. Tu versión sigue como estaba." : "You cancelled the install. Your version is as it was.";
+                    // (the phone's app check, Play Protect, answered "don't install": INSTALL_FAILED_VERIFICATION_FAILURE)
+                    if (message != null && message.contains("VERIFICATION"))
+                        a.failure = es ? "La revisión de apps del teléfono (Play Protect) no dejó instalarla. Tu versión sigue como estaba. "
+                                         + "También puedes instalarla a mano desde github.com/khorne-hub/" + Notices.REPO + "."
+                                       : "The phone's app check (Play Protect) didn't let it install. Your version is as it was. You "
+                                         + "can also install it by hand from github.com/khorne-hub/" + Notices.REPO + ".";
+                    else
+                        a.failure = es ? "Cancelaste la instalación. Tu versión sigue como estaba." : "You cancelled the install. Your version is as it was.";
                     break;
                 case PackageInstaller.STATUS_FAILURE_STORAGE:
                     a.failure = es ? "No hay espacio para instalarla" + m + ". Libera espacio y prueba otra vez."
