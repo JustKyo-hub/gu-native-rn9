@@ -111,20 +111,27 @@ bool weapon_gyro_aiming(uint32_t h, uint64_t now_ns) {
     static uint64_t in_012, aim_ns, gun_ns;  // (0010:012 since then; the aiming mode last seen; a bowgun's aim last seen)
     static uint64_t stop_ns;         // (0010:003, a walked draw stopping, last seen: its 0010:000 after it is still the draw)
     static bool drawing;             // (a draw or its shot begun from the aiming mode, going on)
+    static bool shot_aim;            // (a bowgun's shot from its aim: the aim going on after it, its own camera still up)
     int ranged = weapon_ranged(h);
-    if (!ranged || !(LD8(h + PL_FLAGS) & 1)) return drawing = false;
+    if (!ranged || !(LD8(h + PL_FLAGS) & 1)) return drawing = shot_aim = false;
     uint32_t st = LD16(h + PL_ACT_ST), no = LD16(h + PL_ACT_NO);
     if (ranged == WEAPON_BOWGUN) {
         // (1.1) the aim's actions with the hunt camera up (0001:045-048) count only within 1.5 s of a real aim or shot:
         // 046 stays the hunter's action after an aim let go without a shot, for minutes, and the gyro turned the hunt
         // camera all that while (an RG406V lying still: from level to straight down in 20 s, 2026-12-11). Only an aim
         // with its own camera up (weapon_aiming: 1.0.2.7's), crouching fire or a shot renews that time; the empty
-        // magazine's click (0010:004) and a reload (001) never do
+        // magazine's click (0010:004) and a reload (001) never do. A shot from the aim (R held, on the RG406V: 0010:005,
+        // 124) goes back to 0001:000 with the gun's own camera still up while the aim goes on: that is the aim too,
+        // until the hunt camera is back (R let go: the same 0001:000 with the hunt camera) or another action comes
         bool own = weapon_aiming(h) || (st == 0x10 && (no == 26 || no == 28 || no == 29 || no == 33));
         bool fired = st == 0x10 && (no == 5 || no == 112 || no == 124);
-        if (own || fired) gun_ns = now_ns;
+        bool after = st == 1 && no == 0 && !mousecam_hunt_camera();
+        if (fired) shot_aim = true;
+        else if (!own && !after) shot_aim = false;
+        bool aim = own || fired || (after && shot_aim);
+        if (aim) gun_ns = now_ns;
         bool recent = gun_ns && now_ns - gun_ns < 1500000000ull;
-        return own || fired || (recent && (weapon_aim_action(h) || st == 0x10));  // (a shot from the aim: its move)
+        return aim || (recent && (weapon_aim_action(h) || st == 0x10));  // (a shot from the aim: its move)
     }
     bool mode = st == 0x10 && no == 12;
     bool shot = st == 0x10 && (no == 1 || no == 2 || no == 3 || no == 5 || no == 13);
