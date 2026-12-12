@@ -809,7 +809,7 @@ int launcher_message(const std::string &title, const std::string &text, const st
         const float top_buttons = vp->Size.y - pad - bh;
         if (frame == 2) {  // (the window as tall as its text and buttons need, 300 to 820 points, centred again)
             const float text_h = ImGui::CalcTextSize(text.c_str(), NULL, false, w - st.WindowPadding.x * 2).y;
-            const float want = band + pad + text_h + st.WindowPadding.y * 2 + gap + work_h + bh + pad;
+            const float want = band + pad + text_h + st.WindowPadding.y * 2 + gap + work_h + bh + pad + fsz;  // (a line to spare)
             int ww = 0, wh = 0, pw = 0, ph = 0;
             SDL_GetWindowSize(win, &ww, &wh);
             SDL_GetWindowSizeInPixels(win, &pw, &ph);
