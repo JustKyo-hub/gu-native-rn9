@@ -172,7 +172,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR line, int show) {
     if (!from || !to || !run || !result || count == 0) return 2;
     wcsncpy(g_result, result, MAX_PATH * 2 - 1);
     if (log) g_log = _wfopen(log, L"wb");
-    say("update to %s", NULL), say("  version %s", wide(version)), say("  from %s", from), say("  to %s", to);
+    say("the update to %s", wide(version)), say("  from %s", from), say("  to %s", to);
 
     // 1. the program ends (it started this and closes right after)
     if (pid) {
@@ -181,7 +181,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR line, int show) {
             DWORD w = WaitForSingleObject(p, 120000);
             CloseHandle(p);
             if (w == WAIT_TIMEOUT) {
-                say("the program didn't end in 2 minutes: nothing changed%s", NULL);
+                say("the program didn't end in 2 minutes: nothing changed", NULL);
                 write_result("failed", L"the program didn't close / el programa no se cerró");
                 return 1;
             }
@@ -242,10 +242,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR line, int show) {
             if (put[j] && !had[j]) DeleteFileW(dst);
             if (had[j] && !move_retry(bak, dst)) say("  COULD NOT PUT BACK %s", dst);
         }
-        say("every file put back as it was%s", NULL);
+        say("every file put back as it was", NULL);
         write_result("failed", why);
     } else {
-        say("done: %s files", NULL);
+        wchar_t done[64];
+        _snwprintf(done, 64, L"%d", count);
+        say("done: %s files in place", done);
         char ok[96];
         snprintf(ok, sizeof ok, "ok %s", version);
         write_result(ok, NULL);
