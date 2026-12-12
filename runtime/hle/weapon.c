@@ -115,9 +115,16 @@ bool weapon_gyro_aiming(uint32_t h, uint64_t now_ns) {
     if (!ranged || !(LD8(h + PL_FLAGS) & 1)) return drawing = false;
     uint32_t st = LD16(h + PL_ACT_ST), no = LD16(h + PL_ACT_NO);
     if (ranged == WEAPON_BOWGUN) {
-        bool aim = weapon_aim_action(h) || (st == 0x10 && (no == 26 || no == 28 || no == 29 || no == 33));
-        if (aim) gun_ns = now_ns;
-        return aim || (st == 0x10 && gun_ns && now_ns - gun_ns < 1500000000ull);  // (a shot from the aim: its move)
+        // (1.1) the aim's actions with the hunt camera up (0001:045-048) count only within 1.5 s of a real aim or shot:
+        // 046 stays the hunter's action after an aim let go without a shot, for minutes, and the gyro turned the hunt
+        // camera all that while (an RG406V lying still: from level to straight down in 20 s, 2026-12-11). Only an aim
+        // with its own camera up (weapon_aiming: 1.0.2.7's), crouching fire or a shot renews that time; the empty
+        // magazine's click (0010:004) and a reload (001) never do
+        bool own = weapon_aiming(h) || (st == 0x10 && (no == 26 || no == 28 || no == 29 || no == 33));
+        bool fired = st == 0x10 && (no == 5 || no == 112 || no == 124);
+        if (own || fired) gun_ns = now_ns;
+        bool recent = gun_ns && now_ns - gun_ns < 1500000000ull;
+        return own || fired || (recent && (weapon_aim_action(h) || st == 0x10));  // (a shot from the aim: its move)
     }
     bool mode = st == 0x10 && no == 12;
     bool shot = st == 0x10 && (no == 1 || no == 2 || no == 3 || no == 5 || no == 13);
