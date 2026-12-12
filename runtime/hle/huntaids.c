@@ -305,6 +305,20 @@ static struct {
     uint8_t by;  // (attack +0x6d: the step it takes)
 } g_cur;  // (the hit 0x370968 is working out: hit_part reads it)
 static bool g_hooked;
+// A mod's hooks on the two functions before ours (Forge plugins hook them from their start: a DPS meter, HuntLog), run
+// in the original's place: ours, put on at the first quest, took their place and their hooks never ran (1.1)
+static uint32_t g_prev_hit, g_prev_part;
+
+// The hooked function's own work: the mod's hook there before ours (as fnhook_enter runs a hook: in the function's
+// place, back to its caller, its own original through its trampoline), else the function itself
+static void run_hooked(Cpu *c, uint32_t fn, uint32_t prev) {
+    if (!prev) {
+        fnhook_call_original(c, fn);
+        return;
+    }
+    c->pc = prev;
+    rt_dispatch(c);
+}
 
 static uint8_t element_of(uint32_t e) {
     return e & 0x10u ? 1 : e & 0x20u ? 2 : e & 0x200u ? 3 : e & 0x40u ? 4 : e & 0x80u ? 5 : 0;
@@ -344,7 +358,7 @@ static void hit_part(Cpu *c) {
                 en, total, raw, elem, g_cur.elements, h->zone, crit, g_cur.flags, g_cur.by, lr,
                 (const char *[]){"plain", "normal", "a weak point", "hard", "fixed"}[h->kind]);
     }
-    fnhook_call_original(c, FN_PART_DAMAGE);
+    run_hooked(c, FN_PART_DAMAGE, g_prev_part);
 }
 
 static void hit_dispatch(Cpu *c) {
@@ -371,7 +385,7 @@ static void hit_dispatch(Cpu *c) {
             g_cur.place = isfinite(g_cur.p[0]) && isfinite(g_cur.p[1]) && isfinite(g_cur.p[2]);
         }
     }
-    fnhook_call_original(c, FN_HIT_DISPATCH);
+    run_hooked(c, FN_HIT_DISPATCH, g_prev_hit);
     g_cur = before;
 }
 
@@ -415,6 +429,9 @@ static void hits_age(uint64_t now) {
 static void hits_hook(void) {
     if (g_hooked) return;
     g_hooked = true;
+    g_prev_hit = fnhook_get(FN_HIT_DISPATCH), g_prev_part = fnhook_get(FN_PART_DAMAGE);
+    if (g_prev_hit || g_prev_part)
+        LOG("[hunt] damage numbers: a mod's hooks there already (%08x, %08x), run by ours\n", g_prev_hit, g_prev_part);
     fnhook_set(FN_HIT_DISPATCH, hle_register("huntaids:hit", hit_dispatch));
     fnhook_set(FN_PART_DAMAGE, hle_register("huntaids:part", hit_part));
 }
