@@ -140,6 +140,14 @@ std::string NextShot(const char *name) {
     std::snprintf(n, sizeof n, "%02d_", ++g_shot_n);
     return dir + "/" + MHGU_VERSION + "_" + n + name + ".png";  // (the version: the program the update opens again saves its own)
 }
+// (the program the update opens again goes on with the answers left: the helper hands it this environment)
+void PassOnScript() {
+    const std::vector<int> script = Answers();
+    std::string rest;
+    for (size_t i = g_answer_at; i < script.size(); ++i) rest += (rest.empty() ? "" : ",") + std::to_string(script[i]);
+    SetEnvironmentVariableA("MHGU_TEST_UPDATE_ANSWERS", rest.empty() ? "-1" : rest.c_str());
+    _putenv_s("MHGU_TEST_UPDATE_ANSWERS", rest.empty() ? "-1" : rest.c_str());
+}
 #endif
 // One of the update's screens: the button chosen (-1: closed)
 int Screen(const std::string &title, const std::string &text, const std::vector<std::string> &buttons, const char *name = "screen") {
@@ -328,6 +336,9 @@ extern "C" bool pc_update_notice(void) {
         }
         if (u.stage == PcUpdate::Ready) {
             if (answer != 0) return false;
+#ifdef PC_UPDATER_TEST
+            if (!Answers().empty()) PassOnScript();
+#endif
             if (pc_update_apply()) return true;
             continue;
         }
