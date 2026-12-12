@@ -602,6 +602,11 @@ phone in a PC's MHXX hub (through a server and on the same Wi-Fi), and MHXX on a
 
 ### Update to a new version
 
+From 1.2 the official app updates itself: when a new version is out, it shows it at the start with its size and
+**See changes**, and **Update** downloads it from this page's Releases, checks it and installs it (gear, **System**,
+**Check now** looks at once). Android asks you to confirm the install, and the first time to let the app install apps
+("Allow from this source"). Before installing, your save is copied to the backups folder. By hand:
+
 1. Download the new APK from [Releases](../../releases/latest) and open it: it installs over the app you have. Your saves,
    settings, touch layout and game folder stay.
 2. If the new version needs new game code, the app says "This libmhgugame.so is from another version" when it starts. Do
@@ -1044,6 +1049,11 @@ To open `%APPDATA%`, type it in File Explorer's address bar and press Enter.
 
 ### Update to a new version
 
+From 1.2 the PC version updates itself too: the new version's card at the start, or **F1**, **System**, **Check now**.
+**Update** downloads its zip from this page's Releases and checks its SHA-256; then the game closes, `MHGU-updater.exe`
+puts the new files in (never your saves, settings, mods or `mhgugame.dll`; if anything fails, everything is put back) and
+the game opens again. By hand:
+
 1. Unzip the new version and copy its files over the old ones. Your settings, the folder you chose and the HUD's layout stay,
    and your saves stay in any case.
 2. If the new version needs new game code, the game says "This mhgugame.dll is from another version" when it starts: press
@@ -1148,8 +1158,11 @@ key can't be installed over the official app either. From 0.1.9 the app checks i
 so once when it starts.
 
 The app also tells you when a new version is out. At most once a day it asks GitHub for this repository's latest release
-(nothing else is sent, not even the phone's model), and at the next start it offers to open the release page. It never
-downloads or installs anything by itself. Gear, **System**, **Check for updates** turns it off.
+(nothing else is sent, not even the phone's model), and at the next start it tells you. It never downloads or installs
+anything without you. Gear, **System**, **Check for updates** turns it off. From 1.2 the official app, and only it (signed
+with this key), updates itself: the APK comes only from this repository's Releases, and before installing it checks the
+APK's SHA-256 against the release's, its certificate (the fingerprint above), that it is this same app and that it is
+newer. A copy signed with another key keeps the notice that opens the release page.
 
 The PC version has no such signature: each release lists the SHA-256 of its zip. To check yours on Windows, open a terminal
 in its folder and run `certutil -hashfile <file> SHA256`; the result must match the release's.
