@@ -59,10 +59,12 @@ doesn't sync by itself: a free sync app does it on the phone, and on the PC you 
 - **Camera:** drag anywhere on the screen to turn it, as in a phone game. The **L** button centers it (a double tap no longer does, so an accidental one can't turn the camera away in a fight)
 - **Monster lock-on:** tap the **Lock-on** button (a sight with a padlock, left of **L**) and the camera keeps turning to the monster until you tap it again, as in the newer Monster Hunter games and the MH4U port. It follows the monster the game's Target Cam has chosen, or the nearest one if none is chosen; the target button (**ZL**, or whatever your **Control Type** uses) moves it to the other monster. With the game's **L/R Button Controls** swapped, the target button and **L**'s button swap as the game does: their badges show what each presses. Turning the camera yourself, or pressing **L**, only pauses it for a moment, and it only follows a monster in your zone. The button is the port's own and presses none of the game's buttons, so holding **L** is the game's **L** again (the item bar's **L** + **Y** / **A**). You can move it in the layout editor, hide it under the gear, **Controls**, **Buttons on the screen**, **Lock-on button**, or turn the lock-on off under **Controls**, **Lock-on**
 - **A layout of their own for bows and bowguns:** with one in hand, in a hunt, the controls change by themselves: a large fire button under your thumb, reload, the scope with a tap or quick aim if you hold it, crouching fire, and arrows for the ammo (hold one to keep changing). Drag on the fire button while you hold it to aim. It follows the game's Bow Controls option and has its own place in the editor
+- **A bowgun's aim in any direction:** in a bowgun's own aim, the up and down of a drag, of the gyro and of the mouse turn the aim itself and the stick goes across, so the reticle moves any way. With **Aim with the gyro**, a bow's whole charge keeps the gyro, walked or stopped
 - **Change ammo with a swipe:** besides the arrows, swipe up or down on the item bar. The game's list now shows whole, with each ammo's name
 - **Shots with a monster locked on:** a shot from a normal stance goes toward the middle of its body, even if it is higher or lower than you. To raise the shot, a bowgun goes into quick aim for a moment. Your own aim, crouching fire and the styles' moves are left to you, and without the lock you aim as always
 - **Items:** the bar sits at the bottom center. Tap it to use the item and swipe it to change the item; a quick swipe no longer uses it by mistake. Hold your finger on it to see the items before and after the selected one, as the game shows them while L is held: swipe meanwhile to turn it, and lift to close it without using anything. Arrows on each side of it turn it too (to hide them: under the gear, **Controls**, **Buttons on the screen**, **Item bar arrows**). As a Prowler, the arrows and the swipe change the Support Move
 - **Hunter Arts:** tap each one's panel to use it. It presses what the game's **Control Type** option uses for that art (types 1 to 4, and **L/R Button Controls** and **R Stick Controls** too), and it works with a controller connected as well
+- **Hunter Arts buttons** (gear, **Controls**, **Buttons on the screen**, off by default): a button of its own for each Hunter Art the panel shows, placed in the editor; a tap does the art as a tap on its row, with your **Control Type**. No gauge ring yet
 - **Attacks:** three layouts to choose from: a diagonally split pill, separate buttons, or a U-shaped band in the corner of the screen. With **Keep guarding while sliding** on (under **Buttons on the screen**), a thumb that slides from guard onto the attacks keeps guarding, for moves like a lance's counter
 - **Other buttons:** dodge, guard and sheathe, each with its own icon
 
@@ -77,6 +79,7 @@ doesn't sync by itself: a free sync app does it on the phone, and on the PC you 
 - **Comforts of the newer games,** each off by default, under the gear, **Gameplay**, **Comforts**: **Move to skip the flex** (after a drink or a steak, moving or any other action ends the flex), **B cancels sharpening** (B rolls out of it) and **No time limit on rewards** (the rewards screen doesn't count down). Holding A to gather again and again is the game's own: hold it at a gathering point
 - **Supply Box without the wait:** in a quest, each item goes to your pouch at once and you can take the next one right away (it was about half a second each). The game's rules stay: room in the pouch, each item's limit, and online the host still hands out each item. Always on. Alfonso's idea
 - **Weapon tree at the Smithy:** while the Smithy shows a weapon (Forge or Upgrade), a round button at the left edge, or the right stick's click, opens that weapon's tree over the game: the ones you own (in the box or worn), the ones before them, and the next step from each as "?". Read-only: you still forge at the Smithy. **Controls**, **Buttons on the screen**, **Weapon tree button** takes the button off the screen
+- **Weapon tree: show what's ahead** (**Hunting aids**, off by default): the weapon tree names every upgrade of the line, with its stats and materials, instead of a "?" after the next step
 - **A shortcut with your own picture:** under the gear, **System**, **Home screen shortcut** puts the game on your home screen with a picture and a name you choose. The app's own icon stays as it is
 - **Your own cheats and mods:** see [Cheats and mods](#cheats-and-mods)
 - Import your save from an emulator, another device or the PC game, and export it to take it there; bring the event quests you already have; keep your save in the cloud: see [Saves](#saves)
@@ -93,6 +96,10 @@ doesn't sync by itself: a free sync app does it on the phone, and on the PC you 
 - **Emulator-style layout:** any profile can be one: **A**, **B**, **X** and **Y** in a diamond, the D-pad, the shoulders, **+** and **-**, and the sticks' clicks, each pressing only its own button of the game's, as an emulator's on-screen pad, in the port's own button style. Move, resize and hide each one in the editor (**Hide** / **Show**); dragging the screen still turns the camera
 - **Buttons that stay pressed:** tap a button in the editor and turn on **Hold**: in the game, a tap holds it down and the next tap lets it go. A held button is lit, with a small padlock
 - **Your own pictures:** tap a control in the editor and choose **Picture** to put a picture of your own on it (**Add pictures** copies PNG, JPG or WebP files from your phone). Every control the editor places takes one: the buttons, the stick (its base and its knob, each with its own), both d-pads, the sprint lock, the item bar's arrows, the attack pill, the corner band and the menu pad. Your picture is the control's whole look: only your PNG is drawn, a little smaller and darker while pressed. What you add is your own responsibility
+- **Picture sets, by name and by weapon:** a picture named after a button goes on that button by itself when you add it: `<button>.png`, such as `attack.png`, `dodge.png`, `guard.png`, `sheathe.png`, `stick.png`, `stick_knob.png`, `menupad.png`, `ml.png` or `combo1.png` (the editor's **Picture** window shows each button's name). With a weapon in front, `<weapon>-<button>.png`, it shows only with that weapon in hand: `gs`, `ls`, `sns`, `db`, `hammer`, `hh`, `lance`, `gl`, `sa`, `cb`, `ig`, `lbg`, `hbg`, `bow` (for example `gs-attack.png`, `bow-fire.png`). On Android, **Add pictures** takes a whole folder at once; on PC, several files. The names are the same in the MHGU, MHXX, MH4U and MH3U ports, so a set can be shared (export a profile to share it with its pictures)
+- **A picture on every button:** the menu pad's tabs (L, R, ZL, ZR) and Minus take one too, and the editor moves and sizes them one by one. **Letters**, in the **Picture** window, draws a button's letters (A+X) over your picture
+- **Profile names:** a profile's page, **Name**: a name of yours (Bow, Lance, Emulator...), shown in the lists
+- **Auto-run button** (gear, **Controls**, **Buttons on the screen**, off by default): a tap starts a run that keeps going by itself; another tap, the stick, the weapon or a menu ends it
 - **The FPS counter** can be dragged anywhere in the editor; **Reset** puts it back at the top
 - **Camera on the right half only** (**Controls**, **Touch controls**, off by default): a drag turns the camera only on the right half of the screen, so a missed touch near the stick doesn't move it
 - **Floating stick:** under the gear, **Controls**, **Touch controls**, turn on **Floating stick** and the movement stick comes to where your thumb lands near it, and goes back when you lift it. Off by default
@@ -110,12 +117,14 @@ doesn't sync by itself: a free sync app does it on the phone, and on the PC you 
 - Fills the whole screen, from ultra-wide phones to 4:3 handhelds
 - Adjustable 3D resolution, any percentage from 10% to 200% (left and right change it one at a time; a tap offers the usual ones and an **Exact size**), to gain performance on modest devices. The HUD and the text are drawn at that size too, so they soften with it, unless **Low-end mode** or FSR is on: drawing them at the screen's full size over a smaller picture costs a weak phone's GPU more than it gains
 - **Above 100%** the 3D picture is drawn bigger and scaled down to the screen: sharper, but it takes more GPU and memory, and can lower the frame rate, heat the phone or close the game. At your own risk: the value turns red
-- **Upscale filter** (gear, **Graphics & Audio**): how a 3D resolution below 100% is scaled up to the screen. **Smooth** (the default) blends its pixels; **Sharp (nearest)** keeps each one a crisp block, as in the MH4U port, and looks most even at 50%. Not used while FSR runs. **FSR 1** (AMD FidelityFX Super Resolution 1, off by default) rebuilds the smaller picture with sharper edges, with its own **FSR 1 sharpness**; the HUD stays sharp over it, and it works on Vulkan 1.1 too
+- **Upscale filter** (gear, **Graphics & Audio**): how a 3D resolution below 100% is scaled up to the screen. **Smooth** (the default) blends its pixels; **Sharp (nearest)** keeps each one a crisp block, as in the MH4U port, and looks most even at 50%. Not used while FSR runs. **FSR 1** (AMD FidelityFX Super Resolution 1, off by default) rebuilds the smaller picture with sharper edges, with its own **FSR 1 sharpness**; the HUD stays sharp over it, and it works on Vulkan 1.1 too. **SGSR 1** (Snapdragon Game Super Resolution 1) does the same in a single pass, lighter than FSR 1, on any GPU, with its own **SGSR 1 sharpness**
 - **Shadows:** turn them off for more speed, under the gear, **Graphics & Audio**, **Shadows**. On a Moto g06 it cut the GPU's work per frame by about 15% in a hunt
 - **Low-end mode:** for weak phones. It turns off bloom, depth of field and shadows, uses lighter textures and keeps the HUD sharp over a smaller 3D picture
 - **Toaster mode:** the third choice of Low-end mode, for the weakest phones and for the battery: 25% 3D resolution, 30 fps, no reverb or grass, and a lighter HUD and textures still. On a Moto g06 it held 30 fps and used about a third less power than Low-end mode at 60 fps
-- **Bloom and depth of field** and **Reverb** (gear, **Graphics & Audio**, **Picture and sound**): switches of their own. Off, the GPU or the processor does less
+- **Bloom**, **Depth of field** and **Reverb** (gear, **Graphics & Audio**, **Picture and sound**): switches of their own. Off, the GPU or the processor does less
 - **Colour** (gear, **Graphics & Audio**, **Colour**): hue, temperature, tint, brightness, contrast, saturation and gamma for the game's picture (its HUD and menus too, never the touch controls or this menu), all at 0, no change, by default, with **Reset colour**. On a screen with HDR10, **HDR output** (off by default, needs a restart) makes the bright parts of the picture shine brighter; not yet tried on an HDR phone. **Preset 1** to **Preset 3**, on the same page, keep a colour setting each: **Save the current colour here**, and **Use** brings it back
+- **Vignette** (gear, **Graphics & Audio**, **Colour**, off by default): the picture's corners darker, 0 to 100, never the touch controls or this menu
+- **Heat limit** (Android; gear, **Graphics & Audio**, and on the builder's screen, the same setting): **Normal**, for phones, or **High (fan)**, only for devices with a fan such as gaming handhelds: the game keeps its threads off the power-saving cores and asks for more speed sooner, and the phone build goes one heat step further and pauses with the battery at 52 °C instead of 47 °C. On a phone without a fan it can get too hot and drain the battery faster: at your own risk
 - **Grass** (gear, **Graphics & Audio**): off, the tall grass and foliage of the maps are left out, faster where there is a lot of it (the Marshland's area 8)
 - **Effects** (gear, **Graphics & Audio**): off, the game's particle effects are left out (hits, sparks, fire, breath, dust, rain), faster where there are many. The effects that warn of a monster's attack go too: that's your call
 - **Clear shader cache** (gear, **Graphics & Audio**, **Advanced**): the next start deletes the shaders the game built and kept and builds them again, for a picture that shows something wrong after a GPU driver update or a crash. While the shaders are built, a small plate says how far they are
@@ -136,6 +145,7 @@ doesn't sync by itself: a free sync app does it on the phone, and on the PC you 
 - The gear stays on the screen, so you can always open the settings. You can also press **+** and **-** together
 - Clicking the right stick locks onto the monster (with the game's **Control Type 3**, whose click changes the target, hold it instead). While the lock is on, a padlock shows by the target icon, and a bowgun's shots aim at the monster's body, as with the touch controls
 - **Any controller:** if the game doesn't read yours well, go to the gear, **Controls**, **Controller**, **Map a controller**, and press each button once. It's kept for that model. If a controller can't be read until it is mapped, the app tells you when you connect it
+- **Stick dead zone** (gear, **Controls**, 0 to 30 %, 10 % by default): how far a stick has to move before it counts, as in the MHXX, MH4U and MH3U ports. More if your sticks drift; less to feel the smallest movement
 
 ### How well does it run?
 
@@ -255,6 +265,16 @@ Do you also play on PC? Leave out `--android`: one run makes the game code for b
 `mhgugame.id`. It then downloads llvm-mingw too, the compiler for the PC game (about 150 MB), and takes a few minutes more.
 Running it again keeps what is already made and up to date.
 
+**Visible folder** (on the builder's screen): `Documents/MHGU`, or a folder you choose, keeps the builder's downloads
+(`tools`: Python and Zig are not downloaded again after a reinstall, or on another phone with a copy of the folder),
+copies of the logs (`logs`) and your save's backups (`backups`), in a folder any file manager opens (Android/data can't
+be opened on most phones). It needs access to all files (Android 11 and newer) or the storage permission (Android 10
+and older); without it everything stays in the app's folder, as before. **Heat limit** is on that screen too.
+
+**Your save's backups:** at the first start after an install or an update, and once a day while your save is in the
+app's own folder (an uninstall deletes that one), the app copies it to `backups` in the visible folder (without access
+to it, to the app's `save_backups`). The last 5 of each kind are kept.
+
 #### Step 3: Install it
 
 1. Copy the whole `MHGU` folder to your device, for example with a USB cable. It can go anywhere in its storage or on an SD card,
@@ -370,7 +390,7 @@ and the PC with **Export save** and **Import save** (see [Move a save between An
 
 - **Cheats:** `.txt` files in Atmosphere's format, for version 1.4.0 (its build id is `FB08F1D20FD1204F`). Under the gear, **Mods & Cheats**, **Cheats**, **Add cheats**, pick the file, and turn each one on in that same page. They start off.
 - **Mods:** a mod's folder with `romfs` or `exefs` in it, or a `.zip` of that folder. Under the gear, **Mods & Cheats**, **Mods**, **Add a mod**. Then order them and turn them on in that page.
-- **Forge plugins' settings without a keyboard:** when a mod brings Forge plugins, **Forge menu (plugins)** shows under the gear, **Mods & Cheats**. It opens Forge's menu, bigger and scrolled with a finger; its x or the Back key closes it, and a text field brings up the phone's keyboard. Plugins made for Forge 2.0 work, and those made for 1.x too. Plugins are other people's work: you use them at your own risk.
+- **Forge plugins' settings without a keyboard:** when a mod brings Forge plugins, **Forge menu (plugins)** shows under the gear, **Mods & Cheats**. It opens Forge's menu, bigger and scrolled with a finger; its x or the Back key closes it, and a text field brings up the phone's keyboard. Plugins made for Forge 2.0 work, and those made for 1.x too; once the plugins' first 26 MiB are full, the next ones go to a second region of 64 MiB. Plugins are other people's work: you use them at your own risk.
 - You can also copy them yourself into your game folder, into `cheats` and `mods` folders beside `exefs` and `romfs`. The game reads them at start.
 - Cheats and mods that change the game's code work, but that part of the game runs slower. Use cheats online only if everyone in the hub agrees.
 - **HD texture packs** are mods too: the ones made for the emulators, which replace the game's own `.tex` files in a `romfs` folder, load as they are. Their textures take the phone's memory as they are drawn: on a phone with little RAM a big pack can close the game. The log says how many textures each mod has and how big they are. No pack comes with this app.
@@ -725,7 +745,8 @@ the program itself: open it, choose your game folder and press **Build the game 
 - **3D resolution** down to 25%, with the HUD and the text always sharp
 - **Low-end mode** and **Toaster** for integrated graphics and weak PCs
 - **FSR 3.1, XeSS-SR or FSR 4** to rebuild a smaller 3D picture; MSAA up to 8x, FXAA and **Smooth gradients**
-- **Shadows**, **Bloom and depth of field** and **Reverb**: switches of their own
+- **Upscale filter:** **Smooth**, **Sharp (nearest)**, **FSR 1** or **SGSR 1**; **Vignette** under **Colour**
+- **Shadows**, **Bloom**, **Depth of field** and **Reverb**: switches of their own
 - **Draw distance** for the people in towns and hubs, and **Field of view**
 - **GPU:** on a PC with two graphics cards, choose the one the game runs on (by default a dedicated one if there is one)
 - **Show FPS and PC stats:** the frame rate, the GPU's temperature, and with **Full** the GPU's and the CPU's use
@@ -951,7 +972,7 @@ lower the 3D resolution or use Low-end mode instead.
 Under **Graphics & Audio**, **Screen and HUD**: **Window mode** (Borderless, Fullscreen or Windowed), **Screen resolution**, **Field of view**, **HUD anchor**
 for wide screens, and **Fill the screen**, which lets the game's videos and the menus' backdrops fill a screen wider than 16:9
 instead of showing bars at the sides. Under **Graphics & Audio**: **Shadows** and the volume; under its **Picture and sound**: **MSAA**, **FXAA**,
-**Draw distance**, **Bloom and depth of field**, **Smooth gradients**, **Reverb** and **Mute in background**; under its
+**Draw distance**, **Bloom**, **Depth of field**, **Smooth gradients**, **Reverb** and **Mute in background**; under its
 **Advanced**: **GPU**.
 
 ### Saves
