@@ -345,9 +345,22 @@ final class Updater {
                 ? pm.getPackageArchiveInfo(apk.getPath(), PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES))
                 : pm.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
         if (info == null) throw new Refused("not_apk", "Android can't read it as an APK");
+        Signature[] signers = info.signingInfo != null ? info.signingInfo.getApkContentsSigners() : null;
+        if (signers == null || signers.length == 0) {
+            // (Android 13 left signingInfo out of an archive's info, an RG406V's: the same certificates through the older
+            // flag, which reads the APK's signature the same way)
+            PackageInfo old = pm.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNATURES);
+            signers = old != null ? old.signatures : null;
+            Log.i(TAG, "updater: the archive's signers through GET_SIGNATURES: " + (signers == null ? 0 : signers.length));
+        }
         try {
-            if (info.signingInfo == null || !signedOfficially(info.signingInfo.getApkContentsSigners()))
-                throw new Refused("signature", "its signing certificate isn't khorne-hub's");
+            if (!signedOfficially(signers)) {
+                StringBuilder seen = new StringBuilder();
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                if (signers != null) for (Signature x : signers) seen.append(' ').append(hex(md.digest(x.toByteArray())));
+                throw new Refused("signature", "its signing certificate isn't khorne-hub's (" + (info.signingInfo == null ? "no signingInfo;" : "")
+                                               + (seen.length() == 0 ? " none" : seen.toString()) + ")");
+            }
         } catch (Refused e) {
             throw e;
         } catch (Exception e) {
