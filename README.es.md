@@ -622,8 +622,10 @@ teléfono en la sala de MHXX de una PC (por un servidor y en la misma Wi-Fi), y 
 Desde la 1.2 la app oficial se actualiza sola: cuando sale una versión nueva, la muestra al arrancar con su tamaño y **Ver
 cambios**, y **Actualizar** la descarga de Releases de esta página, la comprueba y la instala (engranaje, **Sistema**,
 **Buscar ahora** mira en el momento). Android te pide confirmar la instalación, y la primera vez que permitas a la app
-instalar apps ("Permitir de esta fuente"). Antes de instalar se guarda una copia de tu partida en la carpeta de copias. A
-mano:
+instalar apps ("Permitir de esta fuente", o "Confiar en esta fuente" en algunos teléfonos). Si Play Protect pregunta por
+la app, toca **Más detalles** y después **Instalar sin analizar** (o **Instalar de todos modos**, según el teléfono), o
+**Analizar app** si lo prefieres; si frenó la instalación, **Reintentar** en la pantalla de la app vuelve a preguntar sin
+descargar nada. Antes de instalar se guarda una copia de tu partida en la carpeta de copias. A mano:
 
 1. Descarga el APK nuevo desde [Releases](../../releases/latest) y ábrelo: se instala encima de la app que tienes. Tus
    partidas, ajustes, controles táctiles y carpeta del juego se mantienen.

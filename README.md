@@ -605,7 +605,10 @@ phone in a PC's MHXX hub (through a server and on the same Wi-Fi), and MHXX on a
 From 1.2 the official app updates itself: when a new version is out, it shows it at the start with its size and
 **See changes**, and **Update** downloads it from this page's Releases, checks it and installs it (gear, **System**,
 **Check now** looks at once). Android asks you to confirm the install, and the first time to let the app install apps
-("Allow from this source"). Before installing, your save is copied to the backups folder. By hand:
+("Allow from this source", or "Trust this source" on some phones). If Play Protect asks about the app, tap **More
+details**, then **Install without scanning** (or **Install anyway**, depending on the phone), or **Scan app** if you
+prefer; if it stopped the install, **Try again** on the app's screen asks again without downloading anything. Before
+installing, your save is copied to the backups folder. By hand:
 
 1. Download the new APK from [Releases](../../releases/latest) and open it: it installs over the app you have. Your saves,
    settings, touch layout and game folder stay.

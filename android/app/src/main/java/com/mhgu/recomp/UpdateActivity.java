@@ -191,6 +191,18 @@ public class UpdateActivity extends Activity {
 
     private String repoPage() { return "github.com/khorne-hub/" + Notices.REPO; }
 
+    /**
+     * Play Protect's question about an APK it hasn't seen ("Scan app recommended": Scan app / Don't install app, and under
+     * More details the install itself), as its buttons are named on a moto g06 (Android 15) and an RG406V (Android 13);
+     * other phones name the install "Install anyway".
+     */
+    private String playProtectLine() {
+        return es ? "Si Play Protect pregunta, toca Más detalles y después Instalar sin analizar (o Instalar de todos modos, según "
+                    + "el teléfono), o Analizar app si lo prefieres."
+                  : "If Play Protect asks, tap More details, then Install without scanning (or Install anyway, depending on the "
+                    + "phone), or Scan app if you prefer.";
+    }
+
     private void show(State s) {
         state = s;
         String mine = Notices.version(this);
@@ -229,10 +241,12 @@ public class UpdateActivity extends Activity {
                                   + "Actualizar la descarga de " + repoPage() + ", comprueba que sea la oficial y copia tu partida. "
                                   + "Después Android te pide confirmar la instalación. Tu partida, tus ajustes y el código del juego se quedan como están."
                                   + (inGame ? "\n\nInstalarla cierra el juego: guarda tu cacería antes." : "")
+                                  + "\n\n" + playProtectLine()
                                 : "Version " + release.version + " (you have " + mine + "). Download: " + mb(release.size) + ".\n\n"
                                   + "Update downloads it from " + repoPage() + ", checks that it is the official one and backs up your save. "
                                   + "Then Android asks you to confirm the install. Your save, your settings and the game code stay as they are."
-                                  + (inGame ? "\n\nInstalling it closes the game: save your hunt first." : ""));
+                                  + (inGame ? "\n\nInstalling it closes the game: save your hunt first." : "")
+                                  + "\n\n" + playProtectLine());
                 choices(new Look.Choice(es ? "Actualizar" : "Update", true, this::startDownload),
                         new Look.Choice(es ? "Ver cambios" : "See changes", false, () -> show(State.CHANGES)),
                         new Look.Choice(es ? "Ahora no" : "Not now", false, this::leave));
@@ -285,9 +299,9 @@ public class UpdateActivity extends Activity {
             case CONFIRM:
                 title.setText(es ? "CONFIRMA LA INSTALACIÓN" : "CONFIRM THE INSTALL");
                 body.setText(es ? "Android te pide que confirmes la actualización a la " + release.version + ": toca Actualizar en su "
-                                  + "pantalla. La app se cierra mientras se instala; después ábrela otra vez."
+                                  + "pantalla. La app se cierra mientras se instala; después ábrela otra vez.\n\n" + playProtectLine()
                                 : "Android asks you to confirm the update to " + release.version + ": tap Update on its screen. "
-                                  + "The app closes while it installs; then open it again.");
+                                  + "The app closes while it installs; then open it again.\n\n" + playProtectLine());
                 choices(new Look.Choice(es ? "Cerrar" : "Close", false, this::leave));
                 break;
             case FAILED:
@@ -508,10 +522,12 @@ public class UpdateActivity extends Activity {
                 case PackageInstaller.STATUS_FAILURE_ABORTED:
                     // (the phone's app check, Play Protect, answered "don't install": INSTALL_FAILED_VERIFICATION_FAILURE)
                     if (message != null && message.contains("VERIFICATION"))
-                        a.failure = es ? "La revisión de apps del teléfono (Play Protect) no dejó instalarla. Tu versión sigue como estaba. "
-                                         + "También puedes instalarla a mano desde github.com/khorne-hub/" + Notices.REPO + "."
-                                       : "The phone's app check (Play Protect) didn't let it install. Your version is as it was. You "
-                                         + "can also install it by hand from github.com/khorne-hub/" + Notices.REPO + ".";
+                        a.failure = es ? "La revisión de apps del teléfono (Play Protect) no dejó instalarla. Tu versión sigue como estaba.\n\n"
+                                         + "Toca Reintentar (no se descarga otra vez): " + lower(a.playProtectLine()) + " También puedes "
+                                         + "instalarla a mano desde github.com/khorne-hub/" + Notices.REPO + "."
+                                       : "The phone's app check (Play Protect) didn't let it install. Your version is as it was.\n\n"
+                                         + "Tap Try again (nothing downloads again): " + lower(a.playProtectLine()) + " You can also "
+                                         + "install it by hand from github.com/khorne-hub/" + Notices.REPO + ".";
                     else
                         a.failure = es ? "Cancelaste la instalación. Tu versión sigue como estaba." : "You cancelled the install. Your version is as it was.";
                     break;
@@ -529,6 +545,8 @@ public class UpdateActivity extends Activity {
             a.show(State.FAILED);
         });
     }
+
+    private static String lower(String s) { return s.isEmpty() ? s : Character.toLowerCase(s.charAt(0)) + s.substring(1); }
 
     /** The download's bar, in the plate's colours. */
     private static final class Bar extends View {
