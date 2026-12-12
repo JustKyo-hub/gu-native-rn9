@@ -3917,9 +3917,12 @@ extern "C" void touch_input(bool pad_connected, bool typing, uint64_t *buttons, 
     // still lets it go (a draw attack: with R held the same one, 0010:033)
     int drawn = s.drawn;
     static int drawn_was = -2;
-    // (1.1) No run's R begins in a move of the weapon's own (0010:xxx): the Valor Sheathe's stance counts as sheathed, and a
-    // thumb past the rim there pressed R, a Valor slash instead of a run (gu-native #328). A run going on keeps it (R + X + A)
-    const bool own_move = !ran && hunter && weapon_moving(hunter);
+    // (1.1) No run's R begins in a move of the weapon's own (0010:xxx), nor while the hunter sheathes (0001:276) and, in
+    // Valor style's Valor State, holds the Valor Sheathe after it (0001:278): sheathed already, and a thumb past the
+    // rim there pressed R, the Long Sword's Reverse Rising Slash (0010:102) instead of a run (gu-native #328; PC, the
+    // training 30260 in Valor State: Y and the rim at once). Standing sheathed (0001:000) or moving, the rim's R runs
+    // (the dash). A run going on keeps it (R + X + A)
+    const bool own_move = !ran && hunter && (weapon_moving(hunter) || weapon_sheathing(hunter));
     static bool own_move_said;
     if (dbg && own_move != own_move_said && stick_run && drawn != 1) {
         unsigned act = weapon_action(hunter);

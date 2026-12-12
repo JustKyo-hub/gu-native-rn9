@@ -177,6 +177,15 @@ unsigned weapon_action(uint32_t h) { return h ? (unsigned)LD16(h + PL_ACT_ST) <<
 // the hunter is in a move of the weapon's own (a shot, a reload), not a roll or a stagger
 bool weapon_moving(uint32_t h) { return h && (LD16(h + PL_ACT_ST) & 0x7fff) == 0x10; }
 
+// (1.1) The hunter sheathes: 0001:276, and in Valor style's Valor State its stance after it, 0001:278 (the Valor
+// Sheathe), before standing sheathed (0001:000). R pressed meanwhile is the Long Sword's Reverse Rising Slash, 0010:102
+// (PC, quest 30260 with the Valor gauge filled: Y then R at once, the slash; R once standing sheathed, the dash)
+bool weapon_sheathing(uint32_t h) {
+    if (!h || (LD16(h + PL_ACT_ST) & 0x7fff) != 0x01) return false;
+    const uint32_t no = LD16(h + PL_ACT_NO);
+    return no == 276 || no == 278;
+}
+
 // A bow or a bowgun out in a normal stance, standing or walking: in no move of the weapon's own (a shot, a reload,
 // crouching fire, a style's move), not aiming, and the hunt camera's handler still running (a gun aimed, a bow drawn,
 // the scope have a camera of their own: an aim of a style's that weapon_aiming doesn't know stops it too). Only a press
