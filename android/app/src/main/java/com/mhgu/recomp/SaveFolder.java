@@ -2,6 +2,7 @@ package com.mhgu.recomp;
 
 import android.Manifest;
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Environment;
@@ -21,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.zip.CRC32;
 
 /**
  * Settings -> Save folder: where the save is kept. By default the game's own folder (MHGURecomp/save/save_0 in the
@@ -39,10 +41,38 @@ import java.util.Map;
  * Nothing is overwritten without asking: when both places have a save the player chooses, and the save not chosen
  * goes to the app's own MHGURecomp/save_backups/<date>, never into the shared folder. Files in the chosen folder are
  * never deleted (but the conflict copies a sync app left, after they are backed up). Backups and bonus/ stay local.
+ *
+ * 1.2, khorne-ports: one folder for the saves of every port (MHGU, MHXX, MH4U, MH3U, NFSC), a folder of its own for each
+ * game, which a sync app carries between the player's phones and PCs. "Use khorne-ports" makes <storage>/khorne-ports/MHGU
+ * (and its README) and moves the save there as Choose folder would: copied, checked, backed up, then used. The start's
+ * card offers it when another port made the folder. Also, at the start:
+ *   save_folder_seen.txt     folder=, sum=: the folder's save as this device last left it (each time the game goes to the
+ *                            background, and at the start): changed since, and not by this device's own last run (its
+ *                            in-use mark still there), the game says it came from another device (start_notice.txt,
+ *                            which runtime/savefolder.c shows over the game)
+ *   khorne_offer.txt         answer=no|never, ports=: the start's card answered (No asks again only when another port's
+ *                            folder appears in khorne-ports)
+ *   sync_copies_seen.txt     the sync app's other copies (system_backup (1), MHGU (1), ... conflicted copy) already shown:
+ *                            told once each, never deleted
+ * khorne_root_test.txt (a debuggable build's only) names another khorne-ports folder, for tests.
  */
 final class SaveFolder {
     private static final String TAG = "MHGU";
     static final String SUB = "MHGU save", MARKER = ".mhgu-in-use";
+
+    // (1.2) The in-use mark under a visible name too: a sync app's default (Autosync: "exclude hidden files") leaves the
+    // dot one out, so the other devices never saw it. Both are written and taken out (1.1's devices read the dot one);
+    // the newer one is read.
+    static final String MARK_FILE = "mhgu-in-use.txt";
+    static Map<String, String> markOf(File folder) {
+        Map<String, String> a = keys(new File(folder, MARK_FILE)), b = keys(new File(folder, MARKER));
+        return parse(b.get("time")) > parse(a.get("time")) ? b : a;
+    }
+    static void writeMark(Context c, File folder, long time) {
+        String t = "id=" + deviceId(c) + "\nname=" + deviceName(c) + "\ntime=" + time + "\n";
+        AppHome.writeText(new File(folder, MARK_FILE), t);
+        AppHome.writeText(new File(folder, MARKER), t);
+    }
     // (the save's size is fixed; the same mark at +0x14 in saves from a console, the emulators and this port)
     static final int SIZE = 5159100, MARK_AT = 0x14;
     private static final byte[] MARK = {0x74, (byte) 0xee, (byte) 0xb2, 0x36};
@@ -71,7 +101,7 @@ final class SaveFolder {
     // ---- a save and what is in it
     static final class Info {
         boolean valid;
-        long time;
+        long time, size;  // (size: system and system_backup)
         String names = "";
     }
 
@@ -87,7 +117,15 @@ final class SaveFolder {
     }
 
     /** The save in dir (its file system): valid, when it was saved, and the hunters' names. */
-    static Info describe(File dir) { return describeFile(new File(dir, "system")); }
+    static Info describe(File dir) {
+        Info i = describeFile(new File(dir, "system"));
+        if (i.valid) i.size = new File(dir, "system").length() + new File(dir, "system_backup").length();
+        return i;
+    }
+
+    static String size(long b) {
+        return b >= 1 << 20 ? String.format(Locale.ROOT, "%.1f MB", b / 1048576.0) : Math.max(1, (b + 1023) / 1024) + " KB";
+    }
 
     /** The same for one save file (a sync app's other version of system has another name). */
     static Info describeFile(File f) {
@@ -126,7 +164,7 @@ final class SaveFolder {
     static String line(Info i, boolean es) {
         if (!i.valid) return es ? "sin partida" : "no save";
         String who = i.names.isEmpty() ? (es ? "una partida" : "a save") : i.names;
-        return who + (es ? " · guardada el " : " · saved ") + when(i.time);
+        return who + (es ? " · guardada el " : " · saved ") + when(i.time) + (i.size > 0 ? " · " + size(i.size) : "");
     }
 
     // ---- choosing a folder
@@ -136,6 +174,10 @@ final class SaveFolder {
      * isn't there, so one shared folder can hold MHGU's and MH4U's saves and nothing loose lands in Download.
      */
     static File resolve(File picked) {
+        // (1.2) khorne-ports: its folder for this port as it is (the PC and the other devices use it so), never a
+        // "MHGU save" inside it
+        if (picked.getName().equals(KP_PORT) && picked.getParentFile() != null && inKhorne(picked)) return picked;
+        if (picked.getName().equals(KP) || picked.getName().equals(KP + "-test")) return new File(picked, KP_PORT);
         if (isSave(new File(picked, "system"))) return picked;
         File sub = new File(picked, SUB);
         if (sub.isDirectory()) return sub;
@@ -210,8 +252,14 @@ final class SaveFolder {
                 Info there = describe(to), here = describe(from);
                 if (!to.equals(from)) {
                     if (!keepFolder || !there.valid) {
-                        if (there.valid) backup(c, to, "folder");
-                        if (here.valid) copySave(from, to);
+                        // (1.2: also files there that aren't a whole save - a sync app's half-brought one -: never written over unkept)
+                        if (there.valid || new File(to, "system").exists() || new File(to, "system_backup").exists()) backup(c, to, "folder");
+                        if (here.valid) {
+                            // (1.2: copied, checked byte for byte, and a copy of it kept too; only then the folder is used)
+                            copySave(from, to);
+                            verifySave(from, to);
+                            backup(c, from, "moved");
+                        }
                     } else if (here.valid) {
                         backup(c, from, "device");
                     }
@@ -253,13 +301,34 @@ final class SaveFolder {
         }
     }
 
+    /** The save's files in `to` are those of `from`, the same bytes (what copySave just made): else why not. */
+    static void verifySave(File from, File to) throws IOException {
+        File system = new File(from, "system");
+        for (String name : FILES) {
+            File a = new File(from, name), b = new File(to, name);
+            if (!a.isFile()) a = system;
+            if (!b.isFile() || a.length() != b.length() || crc(a) != crc(b)) throw new IOException("the copy of " + name + " differs: " + b);
+        }
+    }
+
+    static long crc(File f) {
+        CRC32 c = new CRC32();
+        byte[] buf = new byte[1 << 16];
+        try (FileInputStream in = new FileInputStream(f)) {
+            for (int n; (n = in.read(buf)) > 0; ) c.update(buf, 0, n);
+        } catch (IOException e) {
+            return -1;
+        }
+        return c.getValue();
+    }
+
     static void copyChecked(File src, File dst) throws IOException {
         File parent = dst.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("couldn't make " + parent);
         File tmp = new File(dst.getParentFile(), dst.getName() + ".mhgu-copy");
         tmp.delete();
         AppHome.copy(src, tmp);
-        if (src.length() == SIZE && !isSave(tmp)) { tmp.delete(); throw new IOException("the copy of " + src + " is not right"); }
+        if (isSave(src) && !isSave(tmp)) { tmp.delete(); throw new IOException("the copy of " + src + " is not right"); }  // (1.2: system_backup has another mark)
         if (!tmp.renameTo(dst) && !(dst.delete() && tmp.renameTo(dst))) {
             tmp.delete();
             throw new IOException("couldn't replace " + dst);
@@ -320,7 +389,7 @@ final class SaveFolder {
             return null;  // (a new folder that never had a save: the game makes the first one there)
         }
         if (!ignoreInUse) {
-            Map<String, String> m = keys(new File(f, MARKER));
+            Map<String, String> m = markOf(f);
             long time = parse(m.get("time"));
             long now = System.currentTimeMillis() / 1000;
             if (time > 0 && now - time < FRESH_S && now >= time - 60 && m.containsKey("id") && !m.get("id").equals(deviceId(c))) {
@@ -388,8 +457,8 @@ final class SaveFolder {
 
     /** This device's in-use mark in a folder it no longer uses (another device's stays). */
     static void unmark(Context c, File folder) {
-        File m = new File(folder, MARKER);
-        if (deviceId(c).equals(keys(m).get("id"))) m.delete();
+        for (File m : new File[] {new File(folder, MARK_FILE), new File(folder, MARKER)})
+            if (deviceId(c).equals(keys(m).get("id"))) m.delete();
     }
 
     /** After the gate: what was seen of the folder's save, and this device's mark that the save is open here. */
@@ -398,8 +467,7 @@ final class SaveFolder {
         if (f == null) return;
         Info i = describe(f);
         if (i.valid) AppHome.writeText(file(c, "save_folder_state.txt"), "size=" + SIZE + "\ntime=" + i.time + "\n");
-        AppHome.writeText(new File(f, MARKER), "id=" + deviceId(c) + "\nname=" + deviceName(c) + "\ntime="
-                + System.currentTimeMillis() / 1000 + "\n");
+        writeMark(c, f, System.currentTimeMillis() / 1000);
     }
 
     /** MISSED: the save went to this device last time; keepDevice: it goes to the folder (the folder's backed up). */
@@ -427,6 +495,250 @@ final class SaveFolder {
         file(c, "save_folder.txt").delete();
         file(c, "save_folder_state.txt").delete();
         file(c, "save_folder_missed.txt").delete();
+    }
+
+    // ---- khorne-ports (1.2)
+    static final String KP = "khorne-ports", KP_PORT = "MHGU";
+    /** Every port: its folder in khorne-ports, its Android app, its name (the start's card lists the others). */
+    static final String[][] KP_PORTS = {
+        {"MHGU", "com.mhgu.recomp", "Monster Hunter Generations Ultimate"},
+        {"MHXX", "com.mhxx.native", "Monster Hunter XX"},
+        {"MH4U", "com.mh4u.native", "Monster Hunter 4 Ultimate"},
+        {"MH3U", "com.mh3u.native", "Monster Hunter 3 Ultimate"},
+        {"NFSC", "com.nfsc.native", "Need for Speed: Carbon"},
+    };
+
+    /** <storage>/khorne-ports; a debuggable build's khorne_root_test.txt can name another (tests: never the player's). */
+    static File khorneRoot(Context c) {
+        if ((c.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            String t = AppHome.read(file(c, "khorne_root_test.txt"));
+            if (!t.isEmpty()) return new File(t);
+            // (a test's file this app can't read - adb wrote it without read access -: a folder of its own, never the player's)
+            if (file(c, "khorne_root_test.txt").exists()) return new File(c.getCacheDir(), "khorne-ports-test-unreadable");
+        }
+        return new File(Environment.getExternalStorageDirectory(), KP);
+    }
+    static File khorneFolder(Context c) { return new File(khorneRoot(c), KP_PORT); }
+    static boolean usesKhorne(Context c) { return khorneFolder(c).equals(chosen(c)); }
+
+    /** khorne-ports/MHGU made, with the README beside it (written only when missing: a sync app carries each change). */
+    static boolean makeKhorne(Context c) {
+        File root = khorneRoot(c), mine = new File(root, KP_PORT);
+        if (!mine.isDirectory() && !mine.mkdirs()) return false;
+        if (!new File(root, "README.txt").exists()) AppHome.writeText(new File(root, "README.txt"), README_EN);
+        if (!new File(root, "LEEME.txt").exists()) AppHome.writeText(new File(root, "LEEME.txt"), README_ES);
+        return AppHome.probe(mine) == 0;
+    }
+
+    static final String README_EN =
+        "khorne-ports: the saves of the KHORNE Native Ports (MHGU, MHXX, MH4U, MH3U, NFSC), a folder for each game.\r\n\r\n"
+        + "To carry them between your devices, sync this whole folder with the app you like:\r\n"
+        + "- PC: Google Drive for desktop. Keep khorne-ports in My Drive (G:\\My Drive\\khorne-ports) and make it\r\n"
+        + "  \"Available offline\" (right click in File Explorer).\r\n"
+        + "- Android: a folder sync app (for example Autosync for Google Drive, or FolderSync) syncing\r\n"
+        + "  /sdcard/khorne-ports both ways with the same folder of your cloud.\r\n\r\n"
+        + "Rules:\r\n"
+        + "- Play on one device at a time.\r\n"
+        + "- Before you open a game on another device, wait until the sync app has uploaded the save.\r\n"
+        + "- A copy the sync app leaves (\"system (1)\", \"... conflicted copy ...\") is shown at the game's start; nothing is\r\n"
+        + "  deleted.\r\n\r\n"
+        + "Each game copies your save here before it uses this folder, and keeps the save it replaces in its own\r\n"
+        + "save_backups. The games ask for no account and upload nothing: the sync app you choose does that.\r\n";
+    static final String README_ES =
+        "khorne-ports: las partidas de los KHORNE Native Ports (MHGU, MHXX, MH4U, MH3U, NFSC), una carpeta por juego.\r\n\r\n"
+        + "Para llevarlas entre tus dispositivos, sincroniza esta carpeta entera con la app que prefieras:\r\n"
+        + "- PC: Google Drive para PC. Deja khorne-ports en Mi unidad (G:\\Mi unidad\\khorne-ports) y márcala\r\n"
+        + "  \"Disponible sin conexión\" (clic derecho en el Explorador de archivos).\r\n"
+        + "- Android: una app de sincronización de carpetas (por ejemplo Autosync for Google Drive o FolderSync)\r\n"
+        + "  con /sdcard/khorne-ports en los dos sentidos, con la misma carpeta de tu nube.\r\n\r\n"
+        + "Reglas:\r\n"
+        + "- Juega en un dispositivo a la vez.\r\n"
+        + "- Antes de abrir un juego en otro dispositivo, espera a que la app de sincronización haya subido la partida.\r\n"
+        + "- Si la app de sincronización deja una copia (\"system (1)\", \"... conflicted copy ...\"), el juego lo avisa al\r\n"
+        + "  empezar; no se borra nada.\r\n\r\n"
+        + "Cada juego copia tu partida aquí antes de usar esta carpeta, y guarda la que reemplaza en sus propios\r\n"
+        + "save_backups. Los juegos no piden cuentas ni suben nada: eso lo hace la app de sincronización que elijas.\r\n";
+
+    /** Another port, as the start's card shows it: its app installed here, its folder in khorne-ports with files in it. */
+    static final class Other {
+        String port, name;
+        boolean installed, used;
+    }
+
+    static List<Other> others(Context c) {
+        List<Other> out = new ArrayList<>();
+        File root = khorneRoot(c);
+        for (String[] p : KP_PORTS) {
+            if (p[0].equals(KP_PORT)) continue;
+            Other o = new Other();
+            o.port = p[0];
+            o.name = p[2];
+            try {
+                c.getPackageManager().getPackageInfo(p[1], 0);  // (the manifest's <queries> lets this app see the ports' apps)
+                o.installed = true;
+            } catch (PackageManager.NameNotFoundException e) {
+                o.installed = false;
+            }
+            String[] in = new File(root, p[0]).list();
+            o.used = in != null && in.length > 0;
+            out.add(o);
+        }
+        return out;
+    }
+
+    private static String usedPorts(List<Other> list) {
+        StringBuilder s = new StringBuilder();
+        for (Other o : list) if (o.used) s.append(s.length() > 0 ? "," : "").append(o.port);
+        return s.toString();
+    }
+
+    /** The start's card is due: khorne-ports is there with another port's saves, this port doesn't use it, not declined. */
+    static boolean offerDue(Context c) {
+        if (usesKhorne(c) || !khorneRoot(c).isDirectory()) return false;
+        String used = usedPorts(others(c));
+        if (used.isEmpty()) return false;
+        Map<String, String> k = keys(file(c, "khorne_offer.txt"));
+        if ("never".equals(k.get("answer"))) return false;
+        if (!"no".equals(k.get("answer"))) return true;
+        List<String> then = Arrays.asList(String.valueOf(k.get("ports")).split(","));
+        for (String p : used.split(",")) if (!then.contains(p)) return true;  // (No: again only for a port new there)
+        return false;
+    }
+
+    static void answerOffer(Context c, String answer) {
+        AppHome.writeText(file(c, "khorne_offer.txt"), "answer=" + answer + "\nports=" + usedPorts(others(c)) + "\n");
+    }
+
+    // ---- 1.2: the save came from another device
+    /** The save in root as one number: its files (system, system_backup) by name, size and contents. 0: none. */
+    static long fingerprint(File root) {
+        List<File> files = new ArrayList<>();
+        for (String n : FILES) if (new File(root, n).isFile()) files.add(new File(root, n));
+        if (files.isEmpty()) return 0;
+        files.sort((a, b) -> a.getPath().compareTo(b.getPath()));
+        CRC32 all = new CRC32();
+        int from = root.getPath().length();  // (the paths inside root: two folders with the same save have the same number)
+        for (File f : files) {
+            all.update(f.getPath().substring(from).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            long v = crc(f) ^ (f.length() << 32);
+            for (int s = 0; s < 64; s += 8) all.update((int) (v >>> s));
+        }
+        return all.getValue() | ((long) files.size() << 32);
+    }
+
+    /** This device's last look at the folder's save (at the start, and each time the game goes to the background). */
+    static synchronized void remember(Context c) {
+        File f = chosen(c);
+        if (f == null || !f.isDirectory()) return;
+        AppHome.writeText(file(c, "save_folder_seen.txt"), "folder=" + f.getAbsolutePath() + "\nsum=" + Long.toHexString(fingerprint(f)) + "\n");
+    }
+
+    /**
+     * At the start, before this device marks the folder: the save there changed since this device last left it, and the
+     * last run on it wasn't this device's (its in-use mark, left by a run Android ended, would still be there).
+     */
+    static boolean updatedElsewhere(Context c) {
+        File f = chosen(c);
+        if (f == null) return false;
+        Map<String, String> seen = keys(file(c, "save_folder_seen.txt"));
+        if (!f.getAbsolutePath().equals(seen.get("folder")) || seen.get("sum") == null) return false;
+        if (deviceId(c).equals(markOf(f).get("id"))) return false;
+        long now = fingerprint(f);
+        return now != 0 && !Long.toHexString(now).equals(seen.get("sum"));
+    }
+
+    /** A short notice over the game, for its first pictures (android_main.cpp reads start_notice.txt once). */
+    static void inGame(Context c, String en, String es) {
+        AppHome.writeText(file(c, "start_notice.txt"), "en=" + en + "\nes=" + es + "\n");
+    }
+
+    /** A sync app's copy: "x (1)", "x (Guille's conflicted copy 2026-12-12)", "x.sync-conflict-...", "x-conflict"... */
+    static boolean syncCopy(String name) {
+        String n = name.toLowerCase(Locale.ROOT);
+        if (n.contains("-in-use") || n.startsWith("readme") || n.startsWith("leeme")) return false;  // (a mark's, the README's)
+        return n.contains("conflict") || n.contains("conflicto") || n.matches(".+ \\(\\d+\\)(\\.[^. ]+)?");
+    }
+
+    /**
+     * The sync app's copies in the save folder the conflict screen doesn't take (that one: the versions of system):
+     * system_backup's, a folder's, or the folder's own beside it (MHGU (1)), not shown before. Only told: nothing is
+     * deleted, the game goes on with the save as it is.
+     */
+    static List<File> newSyncCopies(Context c) {
+        File f = chosen(c);
+        List<File> found = new ArrayList<>();
+        if (f == null || !f.isDirectory()) return found;
+        File parent = f.getParentFile();
+        String[] beside = parent == null ? null : parent.list();
+        if (beside != null)
+            for (String n : beside) if (!n.equals(f.getName()) && n.startsWith(f.getName()) && syncCopy(n)) found.add(new File(parent, n));
+        strays(f, found, 0);
+        List<String> shown = Arrays.asList(AppHome.read(file(c, "sync_copies_seen.txt")).split("\n"));
+        List<File> fresh = new ArrayList<>();
+        StringBuilder all = new StringBuilder();
+        for (File k : found) {
+            all.append(k.getAbsolutePath()).append('\n');
+            if (!shown.contains(k.getAbsolutePath())) fresh.add(k);
+        }
+        AppHome.writeText(file(c, "sync_copies_seen.txt"), all.toString());
+        return fresh;
+    }
+
+    private static void strays(File dir, List<File> out, int depth) {
+        File[] kids = dir.listFiles();
+        if (kids == null || depth > 12) return;
+        for (File k : kids) {
+            if (k.getName().startsWith(".")) continue;
+            boolean saveFile = k.isFile() && depth == 0 && k.getName().startsWith("system") && !k.getName().startsWith("system_backup") && isSave(k);
+            if (syncCopy(k.getName()) && !saveFile) out.add(k);
+            else if (k.isDirectory()) strays(k, out, depth + 1);
+        }
+    }
+
+    /** In khorne-ports (or a test's khorne-ports-test): the control profiles stay on each device (touch.cpp profiles_dir). */
+    static boolean inKhorne(File f) {
+        for (File p = f; p != null; p = p.getParentFile())
+            if (p.getName().equals(KP) || p.getName().equals(KP + "-test")) return true;
+        return false;
+    }
+
+    /** 1.1 made "<SUB>" in an empty khorne-ports/<PORT>: the save goes up to khorne-ports/<PORT>, where the PC and the other devices look. */
+    static boolean legacyKhorne(Context c) {
+        File f = chosen(c);
+        return f != null && f.getName().equals(SUB) && khorneFolder(c).equals(f.getParentFile());
+    }
+
+    // ---- 1.2: the game in the background (GameActivity's onStop and onStart, in this order on one thread)
+    static final java.util.concurrent.ExecutorService IO = java.util.concurrent.Executors.newSingleThreadExecutor();
+    static final int BACK_FINE = 0, BACK_CHANGED = 1, BACK_OPEN = 2;
+    static String otherDevice;  // (BACK_OPEN: which one)
+
+    /** Gone to the background: the save as it is now, and this device's mark out of the folder (closed from there, none stays). */
+    static void away(Context c) {
+        File f = chosen(c);
+        if (f == null) return;
+        remember(c);
+        unmark(c, f);
+    }
+
+    /** Back: another device's fresh mark there (BACK_OPEN: this one's not written over), the save changed meanwhile
+     *  (BACK_CHANGED, said once), else this device's mark again. */
+    static int back(Context c) {
+        File f = chosen(c);
+        if (f == null || !f.isDirectory()) return BACK_FINE;
+        Map<String, String> m = markOf(f);
+        long time = parse(m.get("time")), now = System.currentTimeMillis() / 1000;
+        if (time > 0 && now - time < FRESH_S && now >= time - 60 && m.containsKey("id") && !m.get("id").equals(deviceId(c))) {
+            otherDevice = m.containsKey("name") ? m.get("name") : "?";
+            return BACK_OPEN;
+        }
+        Map<String, String> seen = keys(file(c, "save_folder_seen.txt"));
+        long sum = fingerprint(f);
+        boolean changed = f.getAbsolutePath().equals(seen.get("folder")) && seen.get("sum") != null && sum != 0
+                && !Long.toHexString(sum).equals(seen.get("sum"));
+        writeMark(c, f, now);
+        if (changed) remember(c);
+        return changed ? BACK_CHANGED : BACK_FINE;
     }
 
     // ---- this device, for the marker (device.txt, shared with runtime/savefolder.c)

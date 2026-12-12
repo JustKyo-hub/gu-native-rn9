@@ -41,6 +41,7 @@ void vk_exit_begin(void);  // (nvn/vulkan/device.c)
 // The window loop's own exit (Quit, Save and restart, the window closed): the threads that draw are parked first, before
 // exit() destroys C++ statics they may still be drawing with (vk_exit_begin)
 static void leave(void) {
+    savefolder_leave();  // (1.2: the save folder's in-use mark out first)
     vk_exit_begin();
     exit(0);
 }
@@ -478,6 +479,7 @@ int ui_run(void) {
         if (action == 7) pc_export_save();
         if (action == 9) pc_import_cheats();
         if (action == 10) pc_import_mod();
+        if (action == 12) savefolder_pc_menu();  // (1.2: Save folder, runtime/savefolder_pc.inc)
         if (action == 20) pc_import_pictures();
         if (action == 13) pcb_request_open(), action = 2;  // (Build the game code: the next start opens the builder)
 #endif

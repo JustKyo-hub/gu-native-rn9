@@ -10,6 +10,7 @@
 #include "kernel.h"
 #include "config.h"           // (config_language: the out-of-memory message's language)
 #include "settings_locale.h"
+#include "savefolder.h"        // (1.2: savefolder_leave, the game's own quit)
 
 // ------------------------------------------------------------------ results
 #define R_OK_ 0
@@ -839,7 +840,7 @@ static void svc_impl(Cpu *c, uint32_t imm, uint32_t pc) {
         r[0] = R_OK_;
         r[1] = 0;
         break;
-    case 0x07: kernel_log_guest_stack("ExitProcess (the game quit)", c); exit(0);
+    case 0x07: kernel_log_guest_stack("ExitProcess (the game quit)", c); savefolder_leave(); exit(0);  // (1.2: the save folder's mark out first)
     case 0x08: {  // CreateThread(prio r0, entry r1, arg r2, stack_top r3, core r4) -> r1 handle
         KThread *t = thread_new(r[1], r[2], r[3], (int)r[0], (int)r[4]);
         t->handle = kernel_new_handle(&t->obj);

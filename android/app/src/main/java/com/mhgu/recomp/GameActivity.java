@@ -216,7 +216,33 @@ public class GameActivity extends SDLActivity {
     @Override
     protected void onPause() {
         barsHandler.removeCallbacks(barsCheck);
+        SaveFolder.IO.execute(() -> SaveFolder.remember(this));  // (1.2: the save as this device leaves it)
         super.onPause();
+    }
+
+    // (1.2) In the background, this device's mark out of the save folder (a phone closed from there leaves none), in
+    // again when it comes back, with a word when another device saved or opened the save meanwhile
+    @Override
+    protected void onStart() {
+        super.onStart();
+        SaveFolder.IO.execute(() -> {
+            int what = SaveFolder.back(this);
+            if (what != SaveFolder.BACK_FINE) runOnUiThread(() -> { backPending = what; if (hasWindowFocus()) backShow(); });
+        });
+    }
+
+    // (1.2) what SaveFolder.back found, shown once this window has the focus
+    private int backPending;
+    private void backShow() {
+        int what = backPending;
+        backPending = 0;
+        if (what != 0) SaveFolderActivity.backNotice(this, what);
+    }
+
+    @Override
+    protected void onStop() {
+        SaveFolder.IO.execute(() -> SaveFolder.away(this));
+        super.onStop();
     }
 
     @Override
@@ -224,6 +250,7 @@ public class GameActivity extends SDLActivity {
         super.onWindowFocusChanged(hasFocus);
         // (the notification shade, a dialog of the system's, a call's screen: back from it, the bars hidden again)
         if (hasFocus) barsHandler.postDelayed(() -> hideBarsIfShown("the focus back"), 300);
+        if (hasFocus) backShow();  // (1.2: a word kept for the window's focus: the game's window may be made again on its way back)
     }
 
     // ---- (fix1208) the system bars hidden again after a notification

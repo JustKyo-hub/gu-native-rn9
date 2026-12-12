@@ -4446,7 +4446,7 @@ void rows_system_game_10(std::vector<Row> &r) {
     r.back().help = tr("Where the game's exefs and romfs are read from. A new folder is used the next time the game starts.");
     verify_row(r);
     action(r, "save.folder", tr("Save folder"), []() { ui_request_save_folder(); });
-    r.back().help = tr("Where your save is kept. Choose a folder that a sync app shares with your other devices (the PC version too) to carry your hunt between them. Your save is copied there first, and the game restarts to use it.");
+    r.back().help = tr("Where your save is kept. Use khorne-ports to keep it in one folder with your other ports' saves, for a sync app to carry it to your PC and your other phones, or choose any folder. Your save is copied there first, and the game restarts to use it.");
     action(r, "save.import", tr("Import save"), []() { ui_request_save_import(); });
     r.back().help = tr("Brings your save from an emulator or another device. It replaces the characters on this device, and the current save is kept in a copy.");
     action(r, "save.export", tr("Export save"), []() { ui_request_save_export(); });
@@ -4457,6 +4457,8 @@ void rows_system_game_10(std::vector<Row> &r) {
     action(r, "game.folder", tr("Game folder"), []() { ui_request_game_folder(); });
     r.back().help = tr("Where the game's exefs, romfs and mhgugame.dll are read from. A new folder is used the next time the game starts.");
     verify_row(r);
+    action(r, "save.folder", tr("Save folder"), []() { ui_request_save_folder(); });  // (1.2: runtime/savefolder_pc.inc)
+    r.back().help = tr("Where your save is kept. Use khorne-ports to keep it in a folder your sync app (Google Drive for desktop, OneDrive, Dropbox) shares with your phones, or choose any folder. Your save is copied there first, and the game restarts to use it.");
     action(r, "save.import", tr("Import save"), []() { ui_request_save_import(); });
     r.back().help = tr("Brings your save from an emulator or another device: choose its file named system. It replaces the characters here, and the current save is kept in a copy.");
     action(r, "save.export", tr("Export save"), []() { ui_request_save_export(); });
