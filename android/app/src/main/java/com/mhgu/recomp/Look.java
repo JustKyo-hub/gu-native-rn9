@@ -68,6 +68,19 @@ final class Look {
         return b;
     }
 
+    /**
+     * (1.1) A button's place that grows with its label: at least minDp high, taller when the label takes two lines (a
+     * fixed height cut the second line of "Visible folder: Documents/..." and "Use High (I have a fan)" on a 4:3 screen
+     * at density 280, an RG406V). With a weight, as high as the row's tallest (its row not baseline aligned).
+     */
+    static LinearLayout.LayoutParams fit(Context c, Button b, int width, float weight, int minDp) {
+        b.setMinHeight(dp(c, minDp));
+        b.setMinimumHeight(dp(c, minDp));
+        b.setPadding(b.getPaddingLeft(), dp(c, 6), b.getPaddingRight(), dp(c, 6));
+        return weight > 0 ? new LinearLayout.LayoutParams(width, LinearLayout.LayoutParams.MATCH_PARENT, weight)
+                          : new LinearLayout.LayoutParams(width, LinearLayout.LayoutParams.WRAP_CONTENT);
+    }
+
     /** One button of a notice: its label, whether it is the main one (gold), and what it does (the notice closes first). */
     static final class Choice {
         final String label;
@@ -104,6 +117,7 @@ final class Look {
         LinearLayout row = new LinearLayout(a);
         boolean stacked = choices.length > 2;
         row.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        row.setBaselineAligned(false);  // (its buttons as high as the tallest: Look.fit)
         row.setPadding(0, dp(a, 12), 0, 0);
         Button first = null;
         for (Choice ch : choices) {
@@ -112,9 +126,7 @@ final class Look {
                 d.dismiss();
                 if (ch.action != null) ch.action.run();
             });
-            LinearLayout.LayoutParams lp = stacked
-                    ? new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(a, 44))
-                    : new LinearLayout.LayoutParams(0, dp(a, 46), 1);
+            LinearLayout.LayoutParams lp = stacked ? fit(a, b, LinearLayout.LayoutParams.MATCH_PARENT, 0, 44) : fit(a, b, 0, 1, 46);
             lp.setMargins(stacked ? 0 : dp(a, 5), dp(a, stacked ? 3 : 0), stacked ? 0 : dp(a, 5), dp(a, stacked ? 3 : 0));
             row.addView(b, lp);
             if (first == null) first = b;

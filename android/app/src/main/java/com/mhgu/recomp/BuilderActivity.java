@@ -165,7 +165,7 @@ public class BuilderActivity extends Activity {
                     }),
                     new Look.Choice(es ? "Cancelar" : "Cancel", false, null));
         });
-        LinearLayout.LayoutParams fb = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Look.dp(this, 38));
+        LinearLayout.LayoutParams fb = Look.fit(this, free, LinearLayout.LayoutParams.WRAP_CONTENT, 0, 38);
         fb.setMargins(0, Look.dp(this, 6), 0, 0);
         left.addView(free, fb);
         // (v11: the suggestion "Extended heat limits") the heat limit, as the game's settings have it (HeatLimit): High only
@@ -195,14 +195,14 @@ public class BuilderActivity extends Activity {
                     }),
                     new Look.Choice(es ? "Cancelar" : "Cancel", false, null));
         });
-        LinearLayout.LayoutParams hb = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Look.dp(this, 38));
+        LinearLayout.LayoutParams hb = Look.fit(this, heat, LinearLayout.LayoutParams.WRAP_CONTENT, 0, 38);
         hb.setMargins(0, Look.dp(this, 6), 0, 0);
         left.addView(heat, hb);
         // (v11, E8: "where are the builder's tools?") the visible folder (PublicFolder): the tools' archives, the logs and
         // the save's backups where any file manager opens them; another folder can be chosen
         visible = Look.button(this, "", false);
         visible.setOnClickListener(v -> visibleFolder());
-        LinearLayout.LayoutParams vb = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Look.dp(this, 38));
+        LinearLayout.LayoutParams vb = Look.fit(this, visible, LinearLayout.LayoutParams.WRAP_CONTENT, 0, 38);
         vb.setMargins(0, Look.dp(this, 6), 0, 0);
         left.addView(visible, vb);
         columns.addView(left, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
