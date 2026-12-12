@@ -4575,12 +4575,29 @@ std::vector<Row> page_rows(const std::string &id) {
     }
     return r;
 }
+// (1.1) Whether a page holds options of its own: a row that sets one (not an action, a link to a page or a heading), or
+// an entry that puts some back (its pages' too). System > Game code is a single action, Your game and DLC and event
+// quests are actions too: nothing there to save or to reset, and the controller's Save row there was greyed for good
+// (the Anbernic, v11-telefono)
+bool page_has_options(const std::string &id, const std::vector<Row> &rows) {
+    for (const Row &row : rows)
+        if (!row.action && !row.header)
+            return true;
+    for (const MenuEntry &e : menu_entries())
+        if (e.reset && in_page(e.page, id))  // (shown or not: Reset puts it back all the same, reset_section)
+            return true;
+    return false;
+}
 std::vector<Row> main_rows() {
     const std::string id = current_page();
     std::vector<Row> r = page_rows(id);
-    if (!touch_ui() || SDL_HasGamepad())  // (a finger has the header's Save; a controller can't reach that one)
+    const bool options = page_has_options(id, r);
+    // (a finger has the header's Save; a controller can't reach that one. Not on a page with nothing of its own to save:
+    // what other pages changed is saved there by the header's Save, the controller's top button or Ctrl+S, page_keys,
+    // and asked about on the way out)
+    if ((!touch_ui() || SDL_HasGamepad()) && options)
         action(r, "save", tr("Save"), []() { s.command = Command::Save; }, dirty());
-    if (s.page != ABOUT_PAGE)  // (Credits & Licenses: nothing to reset)
+    if (s.page != ABOUT_PAGE && options)  // (Credits & Licenses, and a page of actions alone: nothing to reset)
         action(r, "reset", tr(s.view == View::Page ? "Reset this page" : "Reset this section"), [id]() {
             s.reset_at = id;
             push(View::Reset, "dialog.cancel");
