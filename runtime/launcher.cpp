@@ -830,7 +830,7 @@ int launcher_message(const std::string &title, const std::string &text, const st
             const ImVec2 a(x0, y0), b(x0 + w, y0 + 2 * r);
             dl->AddRectFilled(a, b, PLATE, r);
             if (work_fill > 0) dl->AddRectFilled(a, ImVec2(x0 + std::max(2 * r, w * std::min(work_fill, 1.f)), b.y), GOLD, r);
-            dl->AddRect(a, b, GOLD, r, 0, std::max(1.f, scale));
+            dl->AddRect(a, b, GOLD, r, std::max(1.f, scale));  // (its thickness: Dear ImGui 1.92.8 has it before the flags)
             const ImVec2 ts = ImGui::CalcTextSize(work_line.c_str());
             dl->AddText(ImVec2(x0 + (w - ts.x) * .5f, b.y + fsz * .35f), DIM, work_line.c_str());
         }
