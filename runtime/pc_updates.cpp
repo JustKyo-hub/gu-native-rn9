@@ -231,10 +231,12 @@ extern "C" void pc_updates_start(void) {
                        {L("Continue", "Continuar")}, "after");
             else
                 Screen(L("THE UPDATE DIDN'T GO IN", "LA ACTUALIZACIÓN NO SE INSTALÓ"),
-                       g_es ? "No se pudo poner la versión nueva (" + what + "), así que se dejó todo como estaba: sigues con la " MHGU_VERSION
-                              ". Cierra lo que use la carpeta del juego y prueba otra vez desde F1, Sistema, Buscar ahora."
-                            : "The new version couldn't be put in (" + what + "), so everything was left as it was: you still have " MHGU_VERSION
-                              ". Close whatever uses the program's folder and try again from F1, System, Check now.",
+                       g_es ? "No se pudo poner la versión nueva: " + pc_update_failure_text(last, true) + ". Así que se dejó todo como "
+                              "estaba: sigues con la " MHGU_VERSION ". Cierra lo que use la carpeta del juego y prueba otra vez desde F1, "
+                              "Sistema, Buscar ahora."
+                            : "The new version couldn't be put in: " + pc_update_failure_text(last, false) + ". So everything was left as "
+                              "it was: you still have " MHGU_VERSION ". Close whatever uses the program's folder and try again from F1, "
+                              "System, Check now.",
                        {L("Continue", "Continuar")}, "after");
         }
     }

@@ -133,12 +133,14 @@ static BOOL copy_retry(const wchar_t *from, const wchar_t *to) {
     return FALSE;
 }
 
-static void write_result(const char *first, const wchar_t *why) {
+// update_result.txt: "ok <version>", or "failed" and on the next line what failed as "<code> <the file>" (timeout, path,
+// missing, busy, write: the program says it in the player's language, pc_updates.cpp)
+static void write_result(const char *first, const char *code, const wchar_t *file) {
     FILE *f = _wfopen(g_result, L"wb");
     if (!f) return;
     char u[1024] = "";
-    if (why) WideCharToMultiByte(CP_UTF8, 0, why, -1, u, sizeof u, NULL, NULL);
-    fprintf(f, "%s\n%s\n", first, u);
+    if (file) WideCharToMultiByte(CP_UTF8, 0, file, -1, u, sizeof u, NULL, NULL);
+    fprintf(f, "%s\n%s%s%s\n", first, code ? code : "", code && *u ? " " : "", u);
     fclose(f);
 }
 
@@ -182,7 +184,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR line, int show) {
             CloseHandle(p);
             if (w == WAIT_TIMEOUT) {
                 say("the program didn't end in 2 minutes: nothing changed", NULL);
-                write_result("failed", L"the program didn't close / el programa no se cerró");
+                write_result("failed", "timeout", NULL);
                 return 1;
             }
         }
@@ -195,11 +197,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR line, int show) {
     delete_tree(backup);
     CreateDirectoryW(backup, NULL);
     static unsigned char had[MAX_FILES], put[MAX_FILES];
-    wchar_t why[600] = L"";
+    wchar_t why[600] = L"", what[MAX_PATH * 2] = L"";
+    const char *code = "";
     int i = 0;
     for (; i < count; ++i) {
         if (!path_ok(files[i])) {
             _snwprintf(why, 600, L"a path the update may not write: %hs", files[i]);
+            code = "path", MultiByteToWideChar(CP_UTF8, 0, files[i], -1, what, MAX_PATH * 2);
             break;
         }
         wchar_t *rel = wide(files[i]);
@@ -210,6 +214,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR line, int show) {
         free(rel);
         if (GetFileAttributesW(src) == INVALID_FILE_ATTRIBUTES) {
             _snwprintf(why, 600, L"the new file is missing: %ls", src);
+            code = "missing", wcsncpy(what, src, MAX_PATH * 2 - 1);
             break;
         }
         make_parents(dst);
@@ -217,12 +222,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR line, int show) {
             make_parents(bak);
             if (!move_retry(dst, bak)) {
                 _snwprintf(why, 600, L"%ls can't be moved aside (error %lu: is it open?)", dst, GetLastError());
+                code = "busy", wcsncpy(what, dst, MAX_PATH * 2 - 1);
                 break;
             }
             had[i] = 1;
         }
         if (!copy_retry(src, dst)) {
             _snwprintf(why, 600, L"%ls can't be written (error %lu)", dst, GetLastError());
+            code = "write", wcsncpy(what, dst, MAX_PATH * 2 - 1);
             if (had[i]) move_retry(bak, dst), had[i] = 0;
             break;
         }
@@ -243,14 +250,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR line, int show) {
             if (had[j] && !move_retry(bak, dst)) say("  COULD NOT PUT BACK %s", dst);
         }
         say("every file put back as it was", NULL);
-        write_result("failed", why);
+        write_result("failed", code, what);
     } else {
         wchar_t done[64];
         _snwprintf(done, 64, L"%d", count);
         say("done: %s files in place", done);
         char ok[96];
         snprintf(ok, sizeof ok, "ok %s", version);
-        write_result(ok, NULL);
+        write_result(ok, NULL, NULL);
     }
 
     // 4. the program again (the old one after a failure, the new one otherwise)

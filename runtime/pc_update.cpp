@@ -62,9 +62,14 @@ void Set(const std::function<void(PcUpdate&)>& f) {
     std::lock_guard<std::mutex> hold(g_lock);
     f(g_state);
 }
+// (the reason as the screens show it: a sentence, its first letter a capital)
+std::string Sentence(std::string s) {
+    if (!s.empty() && s[0] >= 'a' && s[0] <= 'z') s[0] = static_cast<char>(s[0] - 'a' + 'A');
+    return s;
+}
 void Fail(const std::string& en, const std::string& es) {
     Log("failed: " + en);
-    Set([&](PcUpdate& s) { s.stage = PcUpdate::Failed, s.error_en = en, s.error_es = es; });
+    Set([&](PcUpdate& s) { s.stage = PcUpdate::Failed, s.error_en = Sentence(en), s.error_es = Sentence(es); });
 }
 
 std::string Folder() { return g_cfg.home + "/update"; }
@@ -721,6 +726,22 @@ std::string pc_update_result() {
     DeleteTree(g_cfg.exe_dir + "/update_backup");
     if (!result.empty()) Log("the last update: " + result);
     return result;
+}
+
+std::string pc_update_failure_text(const std::string& result, bool es) {
+    std::string rest = result.rfind("failed", 0) == 0 ? result.substr(std::min<size_t>(result.size(), 7)) : result;
+    const size_t sp = rest.find(' ');
+    const std::string code = rest.substr(0, sp), file = sp == std::string::npos ? "" : rest.substr(sp + 1);
+    if (code == "busy")
+        return es ? "otro programa estaba usando un archivo del juego (" + file + ")"
+                  : "another program was using a file of the game (" + file + ")";
+    if (code == "write") return es ? "no se pudo escribir " + file : file + " couldn't be written";
+    if (code == "timeout") return es ? "el juego tardó demasiado en cerrarse" : "the game took too long to close";
+    if (code == "missing") return es ? "faltaba un archivo de la versión nueva" : "a file of the new version was missing";
+    if (code == "path")
+        return es ? "la versión nueva quería escribir un archivo tuyo (" + file + ")"
+                  : "the new version wanted to write a file of yours (" + file + ")";
+    return rest;
 }
 
 void pc_update_open_page(const std::string& tag) {

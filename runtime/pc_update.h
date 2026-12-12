@@ -56,6 +56,8 @@ bool pc_update_apply();
 bool pc_update_fetch(std::string* tag, uint64_t* size, std::string* notes, std::string* error);
 // What the last update did, once, at the start: "" nothing; "ok <version>"; "failed <why>" (its leftovers deleted)
 std::string pc_update_result();
+// The last update's failure (pc_update_result's "failed <code> <file>", from the helper) in the player's words
+std::string pc_update_failure_text(const std::string& result, bool spanish);
 // "v1.2" or "1.2.0.1": a plain version, newer than `mine`
 bool pc_update_newer(const std::string& tag, const std::string& mine);
 // The release's page in the browser
