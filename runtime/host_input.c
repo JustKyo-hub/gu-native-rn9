@@ -1468,8 +1468,19 @@ static void mouse_update(int *rx, int *ry) {
     // (1.1, A2) A gun's own aim (hle/weapon.c weapon_aiming): the game reads the stick's up and down there apart from its
     // across, each past a dead zone of its own, so a drag (or the gyro, or the mouse) moved the reticle in four directions
     // only, and a slow one up or down not at all. Up and down turn the aim's pitch itself instead, at the hunt camera's
-    // rate (GYRO_COUNT_DEG a count, as the touch aim's slide: hle/mousecam.c aim_pitch), the stick only across: the
+    // rate (GYRO_COUNT_DEG a count, as the touch aim's slide: hle/mousecam.c aim_turn), the stick only across: the
     // reticle goes any way the finger does
+    // (next) A bow's own aim (hle/weapon.c weapon_bow_aiming: its aiming mode, a draw from it): both ways turn it
+    // themselves, up and down its pitch and across its heading, at that same rate (hle/mousecam.c aim_turn): the stick's
+    // across there has the same dead zone of half a tilt, past which the game turns at once at half its speed, so a slow
+    // drag or a small turn of the phone went up and down only, and a diagonal one not at all (the PC: a mouse at 600 counts
+    // a second, 45 degrees, nothing)
+    if (weapon_bow_aiming(weapon_hunter())) {
+        if (mouse_dx != 0 || mouse_dy != 0)
+            touch_aim_yaw_add(mouse_dx * GYRO_COUNT_DEG), touch_aim_pitch_add(-mouse_dy * GYRO_COUNT_DEG);
+        mouse_dx = mouse_dy = vx = vy = 0;
+        return;
+    }
     if (mouse_dy != 0 && weapon_aiming(weapon_hunter())) {
         touch_aim_pitch_add(-mouse_dy * GYRO_COUNT_DEG);
         mouse_dy = 0, vy = 0;
@@ -1486,6 +1497,29 @@ static void mouse_update(int *rx, int *ry) {
     if (m < 0.02f) return;
     float t = (MOUSE_DEADZONE + (1.0f - MOUSE_DEADZONE) * (m > 1.0f ? 1.0f : m)) / m;
     *rx += (int)(x * t * 32767.0f), *ry += (int)(y * t * 32767.0f);
+}
+
+// (next) The right stick in a bow's own aim (hle/weapon.c weapon_bow_aiming): a controller's, the camera's keys. The
+// game turned the aim by each of its axes alone, past a dead zone of half a tilt and then at once at half its speed, so a
+// stick leant within 30 degrees of an axis turned it along that axis only, and no turn was slow. Here the stick turns it
+// itself (hle/mousecam.c aim_turn), the way it leans and as far: from the player's dead zone ([Controls] Deadzone, where
+// host_input_update starts a controller's tilt at MOUSE_DEADZONE) to a full tilt at the game's own full speed, measured
+// on the PC (the heading 312 units and the pitch 4 aim units a 30 fps update: 51 and 54 degrees a second). The game gets
+// no right stick then
+#define BOW_AIM_YAW_DPS   51.4f
+#define BOW_AIM_PITCH_DPS 54.0f
+static void bow_aim_stick(int *rx, int *ry) {
+    static uint64_t last;
+    uint64_t now = plat_now_ns();
+    float dt = last ? (float)(now - last) * 1e-9f : 0.0f;
+    last = now;
+    if (dt > 0.1f) dt = 0.1f;
+    if ((*rx == 0 && *ry == 0) || !weapon_bow_aiming(weapon_hunter())) return;
+    float x = clamp_axis(*rx) / 32767.0f, y = clamp_axis(*ry) / 32767.0f, m = sqrtf(x * x + y * y);
+    *rx = *ry = 0;
+    if (m <= MOUSE_DEADZONE) return;
+    float k = fminf(1.0f, (m - MOUSE_DEADZONE) / (1.0f - MOUSE_DEADZONE)) / m * dt;
+    touch_aim_yaw_add(x * k * BOW_AIM_YAW_DPS), touch_aim_pitch_add(y * k * BOW_AIM_PITCH_DPS);
 }
 
 // The game's rumble (input_rumble) to the controller: on a change, at most every 16 ms (the game sends a value every
@@ -1957,6 +1991,7 @@ void host_input_update(void) {
     ed_was = ed;
     b &= ~ed_held;
     input_stage_menu_only(menu_only & b);
+    bow_aim_stick(&rx, &ry);
     input_set(b, clamp_axis(lx), clamp_axis(ly), clamp_axis(rx), clamp_axis(ry));
     out_busy = b || lx || ly || rx || ry || rstick_hold;
 }

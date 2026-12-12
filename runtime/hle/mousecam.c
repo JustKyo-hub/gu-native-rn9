@@ -87,6 +87,7 @@ bool touch_lock_assist_waiting(void);  // (...and waits for that aim to come up)
 bool touch_lock_player_aims(void);     // (a bowgun aimed with the player's own R, from any input: no locked shot)
 bool touch_lock_still(void);          // (a locked shot standing still, 0.1.8's: the hunter turned to the monster)
 float touch_aim_pitch(void);           // (the touch aim's slide up or down since the last update, degrees: taken)
+float touch_aim_yaw(void);             // (a bow's aim turned right since the last update, degrees: taken)
 #define LOCK_AFTER_TURN 600000000ull  // (a turn the game made: the follow waits this long, as after one by hand)
 static volatile uint64_t g_turn_ns;   // the game's last turn (camera_stick)
 static uint32_t g_cam_seen;
@@ -351,11 +352,43 @@ static void aim_at_monster(uint32_t h) {
 // Sidestep Shot) - writing the heading there turned them toward the monster (#132, #177). A turn by hand meanwhile makes
 // the shot the player's too. (each update of the local hunter: the hunt camera's handler doesn't run while a gun aims)
 // The touch aim's slide up and down, while a gun or a bow aims: the aim's pitch itself (hunter +0x2714 and +0x14b8,
-// as a locked shot writes it), within the aim's own reach, 45 degrees up and 30 down
-static void aim_pitch(uint32_t h) {
-    float deg = touch_aim_pitch();
-    if (deg == 0.0f || !weapon_aiming(h)) return;
+// as a locked shot writes it), within the aim's own reach, 45 degrees up and 30 down.
+// (next) A bow's own aim (weapon_bow_aiming: its aiming mode, a draw from it) is turned here both ways, its pitch and its
+// heading, from the drag, the gyro, the mouse and the stick (host_input.c): the game's own turn went by the stick's axes
+// one by one, each past a dead zone of half a tilt, so the reticle went in four directions. Its pitch is +0x14b8 alone
+// (the game leaves +0x2714 at 0 there), read back as the bowgun's reach (100 up 45 degrees, -100 down 30); its heading
+// is the hunter's (+0x14a0, turned right as it goes down: the stick's own way, measured on the PC), which the bow's camera
+// and the arrow follow
+static void aim_turn(uint32_t h) {
+    float deg = touch_aim_pitch(), yaw = touch_aim_yaw();
+    static float rest;  // (a part of a heading unit left over: a slow turn adds up)
     const float U = 65536.0f / (2.0f * 3.14159265f), UP = 45.0f * 3.14159265f / 180.0f, DOWN = 30.0f * 3.14159265f / 180.0f;
+    bool bow = weapon_bow_aiming(h);
+    static bool bow_was;  // (MHGU_TOUCH_LOG: as it changes, with the action)
+    static int dbg = -1;
+    if (dbg < 0) dbg = getenv("MHGU_TOUCH_LOG") != NULL;
+    if (bow != bow_was && dbg)
+        LOG("[aim] a bow's own aim %s (action %04x:%03u)\n", bow ? "on: the port turns it" : "off", weapon_action(h) >> 16,
+            weapon_action(h) & 0xffffu);
+    bow_was = bow;
+    if ((deg != 0.0f || yaw != 0.0f) && bow) {
+        if (deg != 0.0f) {
+            float aim = LDF(h + PL_AIM);
+            if (!isfinite(aim) || aim > 100.0f || aim < -100.0f) aim = 0.0f;
+            float rise = aim / 100.0f * (aim >= 0.0f ? UP : DOWN) + deg * 3.14159265f / 180.0f;
+            if (rise > UP) rise = UP;
+            if (rise < -DOWN) rise = -DOWN;
+            aim = 100.0f * rise / (rise >= 0.0f ? UP : DOWN);
+            STF(h + PL_AIM, aim), STF(h + PL_AIM2, aim);
+        }
+        float turn = -yaw * 65536.0f / 360.0f + rest;
+        int units = (int)turn;
+        rest = turn - (float)units;
+        if (units) ST32(h + PL_HEADING, (LD32(h + PL_HEADING) + (uint32_t)units) & 0xffffu);
+        return;
+    }
+    rest = 0.0f;
+    if (deg == 0.0f || !weapon_aiming(h)) return;
     float rise = (int16_t)LD16(h + PL_PITCH) / U + deg * 3.14159265f / 180.0f;
     if (rise > UP) rise = UP;
     if (rise < -DOWN) rise = -DOWN;
@@ -369,7 +402,7 @@ void mousecam_lock_shot(void) {
     static bool armed, stance_was, fire_was;
     static uint64_t fired, others_was;
     uint32_t h = weapon_hunter();
-    aim_pitch(h);
+    aim_turn(h);
     int ranged = weapon_ranged(h);
     bool stance = weapon_stance(h);  // (this update's, before the press: the next update's question)
     bool was = stance_was;
