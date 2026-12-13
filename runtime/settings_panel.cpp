@@ -1042,7 +1042,7 @@ bool equal(const Config &a, const Config &b) {
     if (a.lock_on != b.lock_on)
         return false;
     if (memcmp(a.touch_show, b.touch_show, sizeof a.touch_show) || memcmp(a.touch_combo, b.touch_combo, sizeof a.touch_combo) ||
-        memcmp(a.touch_combo_pad, b.touch_combo_pad, sizeof a.touch_combo_pad))
+        memcmp(a.touch_combo_pad, b.touch_combo_pad, sizeof a.touch_combo_pad) || a.item_wheel_pad != b.item_wheel_pad)
         return false;
     if (memcmp(a.binds, b.binds, sizeof a.binds))
         return false;
@@ -1941,7 +1941,7 @@ const char *const bind_titles[] = {"Move forward", "Move back", "Move left", "Mo
                                    "Combined button 1", "Combined button 2", "Combined button 3", "Combined button 4",
                                    "Combined button 5", "Combined button 6", "Combined button 7", "Combined button 8",
                                    "Combined button 9", "Combined button 10", "Combined button 11", "Combined button 12",
-                                   "Combined button 13", "Combined button 14", "Combined button 15"};
+                                   "Combined button 13", "Combined button 14", "Combined button 15", "Item wheel"};
 static_assert(std::size(bind_titles) == BINDS, "a title for each keybind");
 // What else a key (or KEY_MOUSE + a mouse button) does: one of the recomp's own keys (keymap.h), a keybind other than
 // skip, or (for a keybind's) the chat key; nullptr: nothing
@@ -4668,13 +4668,15 @@ const char *const TB_TITLES[TB_COUNT] = {"Attacks (A / X)", "Evade (B)", "Guard 
                                          "Menu pad", "Run with the stick", "Keep guarding while sliding", "Lock-on button", "Floating stick",
                                          "L and R in menus", "D-pad in menus", "Hunter Arts with a controller",
                                          "Long press hides the controls", "Slide between buttons: both pressed",
-                                         "Camera on the right half only", "Map button", "Weapon tree button", "Hunter Arts buttons", "Auto-run button"};
+                                         "Camera on the right half only", "Map button", "Weapon tree button", "Hunter Arts buttons", "Auto-run button",
+                                         "Item wheel", "Use the item picked on the wheel"};
 const char *const TB_KEYS[TB_COUNT] = {"ShowAttacks", "ShowDodge", "ShowGuard", "ShowSheathe", "ShowPlus", "ShowMinus", "ShowDpad",
                                        "ShowL", "ShowZL", "ShowZR", "ShowL3", "ShowR3", "ShowStick", "ShowRanged", "ShowFire",
                                        "ShowSecond", "ShowAim", "ShowRangedSpecial", "ShowAmmo", "ShowItemArrows", "ShowMenuZL",
                                        "ShowMenuZR", "ShowMenuPad", "StickRun", "GuardSlide", "ShowLockOn", "FloatingStick",
                                        "ShowMenuLR", "DpadInMenus", "ArtsWithController", "HoldToHide", "SlideBoth",
-                                       "CameraRightHalf", "ShowMapButton", "ShowWeaponTree", "ShowArtButtons", "AutoRunButton"};
+                                       "CameraRightHalf", "ShowMapButton", "ShowWeaponTree", "ShowArtButtons", "AutoRunButton",
+                                       "ItemWheel", "ItemWheelUse"};
 // (their rows' order: each way of a button by it - keeping the guard by Guard, the run and the floating stick by the stick,
 // the D-pad in menus by the D-pad -, the menu pad before the tabs that go with it; the Hunter Arts' taps with a controller
 // last, a controller's way. The floating stick and the Arts' taps have rows of their own elsewhere: tb_elsewhere)
@@ -4682,8 +4684,9 @@ const int TB_ORDER[TB_COUNT] = {TB_ATTACKS, TB_DODGE, TB_GUARD, TB_GUARD_SLIDE, 
                                 TB_DPAD_MENUS, TB_L, TB_ZL, TB_LOCKON, TB_MAP_BUTTON, TB_WEAPON_TREE, TB_ZR, TB_L3, TB_R3, TB_STICK,
                                 TB_FLOAT_STICK, TB_STICK_RUN, TB_RUN_BUTTON,
                                 TB_RANGED, TB_FIRE, TB_SECOND, TB_AIM, TB_RSPECIAL, TB_AMMO, TB_ITEM_ARROWS, TB_MENU_PAD, TB_MENU_LR,
-                                TB_MENU_ZL, TB_MENU_ZR, TB_ART_BUTTONS, TB_ARTS_PAD, TB_HOLD_HIDE, TB_CAM_RIGHT};
-static_assert(TB_COUNT == 37, "TB_ORDER: a place for each of the touch settings");
+                                TB_MENU_ZL, TB_MENU_ZR, TB_ART_BUTTONS, TB_ITEM_WHEEL, TB_WHEEL_USE, TB_ARTS_PAD, TB_HOLD_HIDE,
+                                TB_CAM_RIGHT};
+static_assert(TB_COUNT == 39, "TB_ORDER: a place for each of the touch settings");
 int s_combo;  // the combined button being edited
 // (S2) Combined button k in the lists: the first six always, then each one used (its buttons, its controller button or
 // key) and the one after the last used, up to TOUCH_COMBOS: the rest start empty and out of the way
@@ -4733,6 +4736,12 @@ void touch_button_rows(std::vector<Row> &r) {
                 r.back().help = tr("The menu pad's L and R tabs above it, which turn the menus' pages (ZL and ZR when the game's options turn pages with them). Off: the menu pad without them.");
             if (i == TB_ARTS_PAD)
                 r.back().help = tr("With a controller connected (the touch controls hidden), a tap on a Hunter Art's panel performs it, with what your Control Type uses for it. Off: the panel takes no taps then.");
+            if (i == TB_ITEM_WHEEL)  // (1.2: runtime/item_wheel.h; the other ports' the same words)
+                r.back().help = xl("In a quest, your Item Pouch as a ring of eight, page by page as the pouch keeps it: each item always in the same direction, so arranging the pouch arranges the wheel. Hold its button and slide to an item: letting go puts it on the item bar. A tap leaves it open for a tap on an item. A long press on the item bar opens it too. With a keyboard, hold G (Keybinds: Item wheel) and move the mouse; with a controller, hold the button you give it in Controls > Controller and tilt the right stick. Move its button or make it bigger in Customize controls and HUD.",
+                                   "En una misión, tu bolsa de objetos como un anillo de ocho, página por página como la guarda la bolsa: cada objeto siempre en la misma dirección, así que ordenar la bolsa ordena la rueda. Mantén su botón y desliza hasta un objeto: al soltar queda en la barra de objetos. Un toque la deja abierta para tocar un objeto. Mantener la barra de objetos también la abre. Con teclado, mantén G (Asignación de teclas: Rueda de objetos) y mueve el ratón; con mando, mantén el botón que le asignes en Controles > Mando e inclina la palanca derecha. Mueve su botón o agrándalo en Personalizar controles y HUD.");
+            if (i == TB_WHEEL_USE)
+                r.back().help = xl("With the item wheel on: the item you pick on it is also used, as a tap on the item bar uses it (Y: with the weapon out, most weapons sheathe it first). Off: it is only put on the bar.",
+                                   "Con la rueda de objetos activada: el objeto que elijas en ella también se usa, como lo usa un toque en la barra de objetos (Y: con el arma desenvainada, la mayoría de las armas primero la envainan). Apagado: solo queda en la barra.");
             if (i == TB_SLIDE_BOTH)  // (1.0.1, both platforms; the MH4U port's the same name and default)
                 r.back().help = tr("On: a thumb that slides from one button onto another keeps both pressed, as two fingers would: R onto B as onto X, Evade onto an attack, one attack onto the other, any of A, B, X, Y and the shoulder buttons onto another, the combined buttons too. Slid back onto the button it started on, that one alone again. Never in the game's menus. Off: the slides of 1.0.");
 #ifndef __ANDROID__  // (the default ini says nothing of these two; a phone's: PHONE_HELP)
@@ -4945,6 +4954,32 @@ void rows_controls_pad_150(std::vector<Row> &r) {
 }
 void reset_controls_pad_150() { s.draft.touch_show[TB_ARTS_PAD] = config_defaults().touch_show[TB_ARTS_PAD]; }
 MENU_ENTRY("controls/pad", 150, rows_controls_pad_150, reset_controls_pad_150, touch_rows);
+// (1.2) The item wheel on a controller (runtime/item_wheel.h): its button; and, where Buttons on the screen doesn't show
+// (a PC without touch controls), the wheel itself and the use of the item picked, which are there otherwise
+void rows_controls_pad_155(std::vector<Row> &r) {
+    Config &c = s.draft;
+    if (!touch_rows()) {
+        add_bool(r, "wheel.on", "Item wheel", &c.touch_show[TB_ITEM_WHEEL], ini("ItemWheel"));
+        r.back().help = xl("In a quest, your Item Pouch as a ring of eight, page by page as the pouch keeps it: each item always in the same direction, so arranging the pouch arranges the wheel. Hold its button and slide to an item: letting go puts it on the item bar. A tap leaves it open for a tap on an item. A long press on the item bar opens it too. With a keyboard, hold G (Keybinds: Item wheel) and move the mouse; with a controller, hold the button you give it below and tilt the right stick. Move its button or make it bigger in Customize controls and HUD.",
+                           "En una misión, tu bolsa de objetos como un anillo de ocho, página por página como la guarda la bolsa: cada objeto siempre en la misma dirección, así que ordenar la bolsa ordena la rueda. Mantén su botón y desliza hasta un objeto: al soltar queda en la barra de objetos. Un toque la deja abierta para tocar un objeto. Mantener la barra de objetos también la abre. Con teclado, mantén G (Asignación de teclas: Rueda de objetos) y mueve el ratón; con mando, mantén el botón que le asignes abajo e inclina la palanca derecha. Mueve su botón o agrándalo en Personalizar controles y HUD.");
+        add_bool(r, "wheel.use", "Use the item picked on the wheel", &c.touch_show[TB_WHEEL_USE], ini("ItemWheelUse"));
+        r.back().help = xl("With the item wheel on: the item you pick on it is also used, as a tap on the item bar uses it (Y: with the weapon out, most weapons sheathe it first). Off: it is only put on the bar.",
+                           "Con la rueda de objetos activada: el objeto que elijas en ella también se usa, como lo usa un toque en la barra de objetos (Y: con el arma desenvainada, la mayoría de las armas primero la envainan). Apagado: solo queda en la barra.");
+    }
+    std::vector<std::string> names;
+    for (int v = 0; v < PADB_NAMED; v++) names.push_back(pad_button_name(v));
+    int cur = c.item_wheel_pad >= 0 && c.item_wheel_pad < PADB_NAMED ? c.item_wheel_pad : PADB_NONE;
+    add_choice(r, "wheel.pad", "Item wheel: controller button", cur, names, [](int v) { s.draft.item_wheel_pad = v; },
+               ini("ItemWheelPad"));
+    r.back().help = xl("A controller's button that, held, opens the item wheel: tilt the right stick toward an item and let go to pick it; L and R turn its page, B closes it. That button is the wheel's then, not the game's.",
+                       "Un botón del mando que, mantenido, abre la rueda de objetos: inclina la palanca derecha hacia un objeto y suelta para elegirlo; L y R cambian de página, B la cierra. Ese botón pasa a ser de la rueda, no del juego.");
+}
+void reset_controls_pad_155() {
+    Config f = config_defaults();
+    s.draft.item_wheel_pad = f.item_wheel_pad;
+    if (!touch_rows()) s.draft.touch_show[TB_ITEM_WHEEL] = f.touch_show[TB_ITEM_WHEEL], s.draft.touch_show[TB_WHEEL_USE] = f.touch_show[TB_WHEEL_USE];
+}
+MENU_ENTRY("controls/pad", 155, rows_controls_pad_155, reset_controls_pad_155);
 void combo_rows(std::vector<Row> &r) {
     static const char *const NAMES[16] = {"A", "B", "X", "Y", "L3", "R3", "L", "R", "ZL", "ZR", "Plus", "Minus", "Left", "Up", "Right", "Down"};
     static const int ORDER[16] = {0, 1, 2, 3, 6, 7, 8, 9, 10, 11, 13, 15, 12, 14, 4, 5};  // (the face buttons first)

@@ -27,6 +27,7 @@ enum {
     BIND_ITEM_LEFT, BIND_ITEM_RIGHT,
     BIND_COMBO1, BIND_COMBO2, BIND_COMBO3, BIND_COMBO4, BIND_COMBO5, BIND_COMBO6,
     BIND_COMBO7, BIND_COMBO8, BIND_COMBO9, BIND_COMBO10, BIND_COMBO11, BIND_COMBO12, BIND_COMBO13, BIND_COMBO14, BIND_COMBO15,
+    BIND_ITEM_WHEEL,  // (1.2) held: the item wheel (runtime/item_wheel.h); in the file after ItemRight, last here
     BINDS
 };
 #define BIND_KEYS 2
@@ -53,7 +54,10 @@ enum {
 enum { TB_ATTACKS, TB_DODGE, TB_GUARD, TB_SHEATHE, TB_PLUS, TB_MINUS, TB_DPAD, TB_L, TB_ZL, TB_ZR, TB_L3, TB_R3, TB_STICK,
        TB_RANGED, TB_FIRE, TB_SECOND, TB_AIM, TB_RSPECIAL, TB_AMMO, TB_ITEM_ARROWS, TB_MENU_ZL, TB_MENU_ZR, TB_MENU_PAD,
        TB_STICK_RUN, TB_GUARD_SLIDE, TB_LOCKON, TB_FLOAT_STICK, TB_MENU_LR, TB_DPAD_MENUS, TB_ARTS_PAD, TB_HOLD_HIDE,
-       TB_SLIDE_BOTH, TB_CAM_RIGHT, TB_MAP_BUTTON, TB_WEAPON_TREE, TB_ART_BUTTONS, TB_RUN_BUTTON, TB_COUNT };
+       TB_SLIDE_BOTH, TB_CAM_RIGHT, TB_MAP_BUTTON, TB_WEAPON_TREE, TB_ART_BUTTONS, TB_RUN_BUTTON, TB_ITEM_WHEEL, TB_WHEEL_USE,
+       TB_COUNT };
+// (1.2) ItemWheel: the item wheel (runtime/item_wheel.h), its button on the screen, its key and its controller button; and
+// ItemWheelUse: the item picked on it used too (Y, as a tap on the item bar). Both off by default
 // (1.1, A15) AutoRunButton: the sprint lock's circle shown as a button of its own (runtime/touch.cpp), off by default
 // (1.1, A13) ShowArtButtons: the Hunter Arts' own buttons (runtime/touch.cpp C_ART1..3), off by default
 // (1.0.2) ShowMapButton: the port's button that shows and hides the minimap (runtime/touch.cpp C_MAPTOG), on by default
@@ -288,6 +292,8 @@ typedef struct {
                               // name in CONFIG_DEFAULT_VALUES) drawn. A file without it takes Bloom's (config.c g_dof_set)
     int weapon_tree_reveal;   // [Hunting Aids] WeaponTreeReveal (v11, D4): the weapon tree's whole line named instead of the next
                               // step as "?" (weapon_tree_view.h Build's reveal, weapon_tree_ui.cpp); 0 (the default) off
+    int item_wheel_pad;       // (1.2) [Touch] ItemWheelPad: PADB_*, a controller's button that, held, opens the item wheel
+                              // (runtime/item_wheel.h); PADB_NONE (the default, 0) none
     int mods_warning;         // (1.1) [Multiplayer] ModsWarning: before the game first reaches a hub server in a session, a
                               // card names the mods and cheats on and can turn the cheats off (settings_panel.cpp); never
                               // a block. On by default: CONFIG_DEFAULT_VALUES names it (.mods_warning), after the others
@@ -468,6 +474,7 @@ int config_live_touch_show(int button);        // TB_*
 uint32_t config_live_touch_combo(int index);   // its buttons (config_combo_mask): [Touch] Combo1..6, INI_COMBOS (the
                                                // profile in use's: touch.h touch_combo_live)
 int config_live_touch_combo_pad(int index);    // PADB_*
+int config_live_item_wheel_pad(void);           // (1.2) [Touch] ItemWheelPad: PADB_*
 float config_live_touch_camera(void);
 int config_live_touch_cam_smooth(void);  // [Touch] CameraSmoothing (0..100)
 int config_live_camera_shake(void);      // [Controls] CameraShake (0..100)
