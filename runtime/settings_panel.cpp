@@ -1706,8 +1706,8 @@ void crossplay_rows(std::vector<Row> &r) {
         {
             static std::vector<XLobbyRoom> listed;
             static bool asked;  // (the list opens by itself when the answer comes after a tap)
-            XLobbyRoom found[XLOBBY_MAX];
-            int lstate = XL_NONE, n = xlobby_rooms(found, XLOBBY_MAX, &lstate);
+            std::vector<XLobbyRoom> found(XLOBBY_MAX);  // (1.2: 256 of them, off the stack)
+            int lstate = XL_NONE, n = xlobby_rooms(found.data(), XLOBBY_MAX, &lstate);
             Row row;
             row.id = "xplay.lobby";
             row.title = xl("Public rooms", "Salas públicas");
@@ -1722,9 +1722,9 @@ void crossplay_rows(std::vector<Row> &r) {
                           "\"contraseña\" necesitan la suya.");
             Row copy = row;
             auto open_list = [copy]() {
-                XLobbyRoom all[XLOBBY_MAX];
-                int st = XL_NONE, k = xlobby_rooms(all, XLOBBY_MAX, &st);
-                listed.assign(all, all + k);
+                std::vector<XLobbyRoom> all(XLOBBY_MAX);
+                int st = XL_NONE, k = xlobby_rooms(all.data(), XLOBBY_MAX, &st);
+                listed.assign(all.begin(), all.begin() + std::max(k, 0));
                 if (!k) return;
                 std::vector<std::string> names;
                 for (const XLobbyRoom &x : listed)
