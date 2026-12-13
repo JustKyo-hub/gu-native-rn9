@@ -22,6 +22,9 @@
 //   FULL    (host -> player)  no place
 //   PING    (both ways)       nothing: sent after 5 s without another frame; a link quiet for 60 s is gone (a phone
 //                             whose Wi-Fi or battery went sends no FIN), and so is one that can't take a frame for 8 s
+//   AUX     (both ways)       (1.2) u8 from, u8 0, u16 0, a message of the ports' own (up to XPL_MAX_AUX bytes: the
+//                             chat's hub lines); the host takes it and passes it on to every other player. A game of an
+//                             older version passes over a frame type it doesn't know: its players just don't get them
 // Each link has its own queue and writer: the game's sends, the relays and the PINGs only go into it (never waiting,
 // nothing dropped); a link whose queue passes 1 MB (its peer stopped reading) ends. Leaving drops what is still queued
 // and sends a BYE alone.
@@ -43,6 +46,7 @@ extern "C" {
 #define XPL_MAX_HUBS 18
 #define XPL_MAX_PEERS 8
 #define XPL_MAX_DATA 0x600
+#define XPL_MAX_AUX 1024
 
 enum { XPL_GAME_XX = 1, XPL_GAME_GU = 2 };
 enum { XPL_OFF, XPL_CONNECTING, XPL_UP, XPL_FAILED };       // xpl_state
@@ -101,6 +105,10 @@ bool xpl_peer(int station, XplPeer *out);
 bool xpl_event(int *kind, int *station);     // the next station event, in order
 bool xpl_send(int to, const void *data, uint32_t len);
 int xpl_recv(int *from, void *buf, uint32_t cap);  // the next batch's length, -1 none
+// (1.2) A message of the ports' own (the chat's hub lines) to everyone else in the hub: reliable and in order, through
+// the host; false when not in a hub. The next one that came (from: its station), its length, -1 none
+bool xpl_send_aux(const void *data, uint32_t len);
+int xpl_recv_aux(int *from, void *buf, uint32_t cap);
 
 #ifdef __cplusplus
 }
