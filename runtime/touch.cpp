@@ -6790,7 +6790,11 @@ const int ZIP_ENTRIES_MOST = 64;
 std::mutex g_io_lock;
 std::string g_io_said;              // what the last export or import did (touch_profile_said)
 std::atomic<int> g_import_wait{0};  // (Android) the slot the .zip the app's screen copies in goes to
+// (1.2) the settings menu's language for what an export or an import says: g_language is only set by the drawings that
+// use it (the editor, the hints), so from the menu's rows these lines came out in English in a Spanish menu
+void io_language() { g_language = config_editable().language; }
 void io_say(const char *english, int n = 0) {
+    io_language();
     char t[400];
     snprintf(t, sizeof t, T(english), n);
     std::lock_guard<std::mutex> l(g_io_lock);
@@ -6895,6 +6899,7 @@ extern "C" bool touch_profile_export(int n, const char *path) {
     const char *base = strrchr(path, '/');
     if (const char *b2 = strrchr(path, '\\')) base = !base || b2 > base ? b2 : base;
     char t[400];
+    io_language();
     snprintf(t, sizeof t, T("Exported: %s"), base ? base + 1 : path);
     std::lock_guard<std::mutex> io(g_io_lock);
     g_io_said = t;
@@ -6969,6 +6974,7 @@ int import_text(int n, std::string text, profport::Game from, const std::functio
     profport::Converted conv;
     const bool other = from != profport::GAME_NONE && from != SELF_GAME;
     if (other) {
+        io_language();  // (the controls this game hasn't, named in the menu's language)
         conv = profport::convert(text, from, SELF_GAME, screen_aspect(), profile_key_known, g_language == 1);
         text = conv.text;
     }
@@ -7033,6 +7039,7 @@ int import_text(int n, std::string text, profport::Game from, const std::functio
         io_say("Imported into profile %d", n);
     } else {
         char t[600];
+        io_language();
         snprintf(t, sizeof t, T("From %s: %d controls into profile %d."), profport::game_name(from), conv.placed, n);
         std::string said = t;
         if (!conv.missing.empty()) {
@@ -7138,6 +7145,7 @@ extern "C" bool touch_profile_said(char *out, size_t size) {
     return true;
 }
 extern "C" int touch_profile_find(void) {
+    io_language();  // (the list's titles, touch_profile_found: "Perfil" in a Spanish menu)
     g_found = profport::find(SELF_GAME, profport::places_here(), zip_profile_text, file_profile_text);
     rt_logf("[touch] profiles: %d of the other ports' found\n", (int)g_found.size());
     for (const profport::Found &f : g_found) rt_logf("[touch] profiles:   %s (%s)\n", profport::title(f, false).c_str(), f.path.c_str());
