@@ -382,7 +382,10 @@ public class BuilderActivity extends Activity {
         free.setText((es ? "Borrar las herramientas (" : "Delete the tools (") + mb(used) + ")");
         final int limit = HeatLimit.level(this);  // (v11; 1.2: No limit, its label red)
         heat.setText((es ? "Límite de calor: " : "Heat limit: ") + heatName(limit, es));
-        heat.setTextColor(limit == HeatLimit.NONE ? RISK : Look.CREAM);
+        if (heatInk == null) heatInk = heat.getTextColors();
+        heat.setTextColor(limit != HeatLimit.NONE ? heatInk : new android.content.res.ColorStateList(
+                new int[][] {{-android.R.attr.state_enabled}, {}},
+                new int[] {heatInk.getColorForState(new int[] {-android.R.attr.state_enabled}, RISK), RISK}));
         heat.setEnabled(!active);
         visible.setText((es ? "Carpeta visible: " : "Visible folder: ")
                         + (SaveFolder.hasAccess(this) ? PublicFolder.shown(this) : (es ? "falta el acceso" : "no access yet")));
@@ -392,6 +395,8 @@ public class BuilderActivity extends Activity {
 
     /** (1.2) No limit's warning, in red */
     private static final int RISK = android.graphics.Color.rgb(255, 84, 72);
+    /** (1.2) The heat button's own colours (Look's: greyed while off), its label red with No limit */
+    private android.content.res.ColorStateList heatInk;
 
     /** (1.2) A heat limit's name, on its button and in its notices */
     private static String heatName(int limit, boolean es) {
