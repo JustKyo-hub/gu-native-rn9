@@ -17,6 +17,7 @@ bool weapon_moving(uint32_t hunter);
 bool weapon_sheathing(uint32_t hunter);  // (1.1) the sheathe, and Valor State's stance after it (0001:276, 0001:278)
 bool weapon_stance(uint32_t hunter);   // a bow or a gun out, standing or walking: no weapon move, no aim (a locked shot's)
 bool weapon_prowler(uint32_t hunter);  // a Prowler: Support Moves on the item bar (L + Y / A)
+int weapon_arts(uint32_t hunter, int gauge[3], int full[3]);  // (1.2) the Hunter Arts' gauges and full values; how many
 int weapon_class(uint32_t hunter);     // (1.1) the game's weapon number (0..14, 15 a Prowler), -1 not known
 bool player_place(float *x, float *z);  // the local player's place (x, z), a town's walker too
 int player_heading(void);               // ...its heading (the camera's units), -1 if there is none

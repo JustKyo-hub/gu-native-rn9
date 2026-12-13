@@ -174,7 +174,7 @@ bool is_art(int i) { return i >= C_ART1 && i <= C_ART3; }
 bool laid(int i) { return (i >= 0 && i < C_LAID) || i == C_TREE || i == C_CHAT || is_art(i) || i == C_WHEEL; }
 enum Icon { I_ATTACK, I_DODGE, I_SHIELD, I_BURST, I_TARGET_SELECT, I_CAMERA, I_MENU, I_MAP, I_GEAR, I_SHEATHE, I_RUN, I_STICK, I_DPAD,
             I_LETTER, I_MINUS, I_COMBO, I_SHOT, I_BOW, I_RELOAD, I_SCOPE, I_CROUCH, I_COATING, I_MELEE, I_GATHER, I_UP, I_DOWN,
-            I_LEFT, I_RIGHT, I_LOCKON, I_MAPTOG, I_TREE, I_CHAT, I_WHEEL };
+            I_LEFT, I_RIGHT, I_LOCKON, I_MAPTOG, I_TREE, I_CHAT, I_WHEEL, I_ART };
 // The menu pad (C_MPAD), in its base's radius: a thumb within MPAD_GRAB is its, before anything else (a tap on its
 // edge is a step that way, never a tab); a direction comes on past MPAD_ON and stays down to MPAD_OFF
 const float MPAD_GRAB = 1.35f, MPAD_ON = .35f, MPAD_OFF = .25f;
@@ -305,10 +305,10 @@ const Def DEFS[C_COUNT] = {
     {"chat_button", "Chat button", I_CHAT, "", 0, false, .196f, .70f, .048f},
     // (1.1, A13) the Hunter Arts' own buttons ([Touch] ShowArtButtons, off): a tap performs the art as a tap on its row of
     // the HUD's panel does (art_tap: the player's Control Type). A row left of the minimap, above the right thumb's arc
-    // (the arc itself and the minimap's corner are taken). No gauge on them (yet): the HUD's panel shows it
-    {"art1", "Hunter Art 1", I_LETTER, "1", 0, true, .72f, .74f, .045f},
-    {"art2", "Hunter Art 2", I_LETTER, "2", 0, true, .61f, .74f, .045f},
-    {"art3", "Hunter Art 3", I_LETTER, "3", 0, true, .50f, .74f, .045f},
+    // (the arc itself and the minimap's corner are taken). (1.2) Each with its gauge's ring, as the MHXX port's (art_ring)
+    {"art1", "Hunter Art 1", I_ART, "1", 0, true, .72f, .74f, .045f},
+    {"art2", "Hunter Art 2", I_ART, "2", 0, true, .61f, .74f, .045f},
+    {"art3", "Hunter Art 3", I_ART, "3", 0, true, .50f, .74f, .045f},
     // (1.2) the item wheel's button ([Touch] ItemWheel, off): held and slid to an item, or tapped and an item tapped
     // (runtime/item_wheel.h). This place only marks it as not placed by the player: it then follows the item bar, left of
     // its left arrow (wheel_follow), as the arrows do; the editor moves it as the other controls
@@ -402,11 +402,37 @@ bool map_here(bool menu) {
 std::atomic<int> g_art_rows{0};    // (touch_input: the rows the arts' panel showed lately in this quest, 0 not known)
 std::atomic<bool> g_prowler_now;   // (touch_input: the player is a Prowler)
 std::atomic<int> g_weapon_now{-1}; // (touch_input: the weapon in hand, the game's number, -1 none: its pictures, 1.1 A7)
+// (1.2) the Hunter Arts' gauges, art 1 to 3, as the game has them (hle/weapon.c weapon_arts: touch_input), for their
+// buttons' rings (art_ring): how full, the full value (0 none known), and until when one just spent shows as used
+std::atomic<int> g_art_gauge[3], g_art_full[3];
+std::atomic<uint64_t> g_art_used_until[3];
 // (1.2) the item wheel's button: while the hunter's item bar is there (a quest, a hunter: runtime/item_wheel.h), outside
 // the game's menus
 bool wheel_here(bool menu) { return !menu && item_wheel_available(); }
+bool dbg_arts() {  // (MHGU_TOUCH_LOG)
+    static int dbg = -1;
+    if (dbg < 0) dbg = getenv("MHGU_TOUCH_LOG") != nullptr;
+    return dbg != 0;
+}
+// (1.2) A Hunter Art's state for its button (art_ring): 0 charging (fill: how full), 1 ready, 2 just spent, -1 not known
+// (no gauge read: the ring's track alone); in the editor, ready
+int art_state(int k, bool edit, float *fill = nullptr) {
+    if (fill) *fill = 0;
+    if (edit) return 1;
+    if (k < 0 || k > 2) return -1;
+    if (SDL_GetTicksNS() < g_art_used_until[k].load()) return 2;
+    int f = g_art_full[k].load(), g = g_art_gauge[k].load();
+    if (f <= 0) return -1;
+    if (g >= f) return 1;
+    if (fill) *fill = (float)g / (float)f;
+    return 0;
+}
 bool arts_here(int i, bool menu) {
     if (menu || !config_live_touch_show(TB_ART_BUTTONS) || !g_in_quest.load() || g_prowler_now.load()) return false;
+    // (1.2) the arts the game's gauges show (a full value of their own): one of a style with one art, none past them
+    int known = 0;
+    for (int k = 0; k < 3; k++) known |= (g_art_full[k].load() > 0) << k;
+    if (known) return (known >> (i - C_ART1)) & 1;
     int n = g_art_rows.load();
     return n <= 0 || i - C_ART1 < n;
 }
@@ -3649,6 +3675,19 @@ extern "C" void touch_input(bool pad_connected, bool typing, uint64_t *buttons, 
     g_in_quest = hunter != 0;  // (in_mode: the Lock-on button)
     g_weapon_now = hunter ? weapon_class(hunter) : -1;  // (1.1, A7: the pictures for the weapon in hand)
     g_prowler_now = weapon_prowler(hunter);
+    {  // (1.2) the Hunter Arts' gauges, for their buttons' rings (art_ring): the game's own (hle/weapon.c weapon_arts); a
+       // full one that drops was spent, its art begun: shown as used a moment, as the MHXX port's
+        int gauge[3], full[3];
+        int n = config_live_touch_show(TB_ART_BUTTONS) ? weapon_arts(hunter, gauge, full) : 0;
+        for (int k = 0; k < 3; k++) {
+            int f = n ? full[k] : 0, gg = n ? gauge[k] : 0, f0 = g_art_full[k].load();
+            if (f0 > 0 && g_art_gauge[k].load() >= f0 && f > 0 && gg < f) {
+                g_art_used_until[k] = now + 1200 * MS;
+                if (dbg_arts()) rt_logf("[touch] Hunter Art %d spent (gauge %d of %d)\n", k + 1, gg, f);
+            }
+            g_art_gauge[k] = gg, g_art_full[k] = f;
+        }
+    }
     if (!hunter) g_art_rows = 0;  // (1.1, A13: the arts' buttons, as many as the panel shows)
     else if (config_live_touch_show(TB_ART_BUTTONS) && s.w > 0 && s.h > 0) {
         float rows[3][2];
@@ -4878,6 +4917,17 @@ void icon(ImDrawList *dl, Icon ic, ImVec2 c, float r, ImU32 col, ImU32 deep) {
         for (int i = -1; i <= 1; i++) dl->AddCircleFilled(P(c, s, i * .3f, -.06f), .09f * s, IM_COL32(28, 20, 15, 255), 10);
         break;
     }
+    case I_ART: {  // (1.2) a Hunter Art: a burst, four long points and four short ones round a dark core (the MHXX port's)
+        ImVec2 pts[16];
+        for (int i = 0; i < 16; i++) {
+            const float an = i * PI / 8 - PI * .5f, rr = i % 4 == 0 ? .95f : i % 2 == 0 ? .5f : .26f;
+            pts[i] = ImVec2(c.x + cosf(an) * rr * s, c.y + sinf(an) * rr * s);
+        }
+        for (int i = 0; i < 16; i++) dl->AddTriangleFilled(c, pts[i], pts[(i + 1) % 16], col);
+        dl->AddCircleFilled(c, .2f * s, deep, 16);
+        dl->AddCircleFilled(c, .09f * s, col, 12);
+        break;
+    }
     case I_WHEEL: {  // (1.2) the item wheel: a ring of eight places round a pouch's flask, one lit (the other ports' the same)
         for (int i = 0; i < 8; i++) {
             float a = -PI * .5f + i * PI * .25f;
@@ -5762,6 +5812,7 @@ void control_face(ImDrawList *dl, ImFont *font, const Layout &l, int i, float w,
                                           : i == C_L && !s.edit && camera_buttons() == B(BTN_ZL) ? "ZL" : DEFS[i].letter);
     if (is_ranged(i)) ranged_face(i, s.edit ? 1 : s.drawn, &ic, letter, sizeof letter);
     bool lit = mask || (i == C_LOCKON && s.lock && !s.edit);  // (the Lock-on button lit while the lock-on is on)
+    if (is_art(i) && art_state(i - C_ART1, s.edit) == 1) lit = true;  // (1.2: a Hunter Art ready, lit gold)
     icon(dl, ic, g.c, i == C_RFIRE ? r * .94f : r, fade(lit ? GLOW : INK, a), fade(DEEP, a));
     float br = std::max(r * (i == C_RFIRE ? .22f : .3f), .021f * h);  // (the large one's as large as the others')
     ImVec2 bc(g.c.x + r * .7f, g.c.y + r * .7f);
@@ -5790,8 +5841,35 @@ void letters_over(ImDrawList *dl, ImFont *font, const Layout &l, int i, float w,
     for (int k = 0; k < 4; k++) dl->AddText(font, fs, ImVec2(p.x + o * OX[k], p.y + o * OY[k]), fade(IM_COL32(0, 0, 0, 255), a * .9f), t);
     dl->AddText(font, fs, p, fade(GOLD, a), t);
 }
+// (1.2) A Hunter Art's button, as the MHXX port's: its gauge a ring round the disc, filling clockwise from the top
+// (charging); the whole ring lit, a slow glow round it (ready: a tap uses it); crimson, a bright arc turning on it (just
+// spent: the art begun). The gauges are the game's (g_art_gauge). In the editor: as ready. Round a picture of the player's
+// too
+void art_ring(ImDrawList *dl, Geo g, int k, bool edit, float a) {
+    float fill = 0;
+    int st = art_state(k, edit, &fill);
+    const uint64_t now = SDL_GetTicksNS();
+    const float ring = g.r * 1.13f, t = std::max(g.r * .12f, 1.5f);
+    dl->AddCircle(g.c, ring, fade(DEEP, a * .85f), 48, t * 1.3f);  // (the ring's track)
+    if (st == 0) {
+        if (fill > .005f) {
+            dl->PathArcTo(g.c, ring, -PI * .5f, -PI * .5f + 2 * PI * std::min(fill, 1.0f), 48);
+            dl->PathStroke(fade(GOLD, a), t * 1.3f);  // (as wide as the track: reads at a glance)
+        }
+    } else if (st == 1) {
+        const float pulse = .5f + .4f * sinf(now / 1e9f * 5.0f);
+        dl->AddCircle(g.c, ring, fade(GLOW, a), 48, t);
+        dl->AddCircle(g.c, ring + t * 1.2f, fade(GLOW, a * pulse * .55f), 48, t * .8f);
+    } else if (st == 2) {
+        dl->AddCircle(g.c, ring, fade(RED, a), 48, t);
+        const float an = now / 1e9f * 6.0f;
+        dl->PathArcTo(g.c, ring, an, an + PI * .55f, 16);
+        dl->PathStroke(fade(IM_COL32(255, 156, 126, 255), a), t);
+    }
+}
 void control(ImDrawList *dl, ImFont *font, const Layout &l, int i, float w, float h, const State &s, float a) {
     control_face(dl, font, l, i, w, h, s, a);
+    if (is_art(i)) art_ring(dl, place(l, i, w, h), i - C_ART1, s.edit, a);  // (1.2)
     letters_over(dl, font, l, i, w, h, a);
     bool held = (s.latched >> i & 1) != 0;
     if ((l.hold >> i & 1) && holdable(i) && (s.edit || (held && !pic_of(l, i)))) hold_mark(dl, place(l, i, w, h), held && !s.edit, a);

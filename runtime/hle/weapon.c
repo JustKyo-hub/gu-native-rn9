@@ -197,6 +197,28 @@ bool weapon_gyro_aiming(uint32_t h, uint64_t now_ns) {
 // insect glaive, 14 charge blade, 15 a Prowler; no 5), -1 not known: its vtable's place among the sixteen that have
 // FN_DRAWN in slot 94 (the base class first, then uPlayerQuest00 .. 15 in that order), found once in main's data and
 // checked against the four this file knows (the touch buttons' pictures for a weapon: runtime/touch.cpp)
+// (1.2) The Hunter Arts' gauges, for the touch controls' art buttons (runtime/touch.cpp art_ring): s16[3] at +0x2758,
+// art 1's to art 3's as the game fills them, and s16[3] at +0x275e, each one's full value (0: no art in that slot). As
+// MHXX's (its hunter's +0x23b8 and +0x23be, mhxn docs/research/mhxx-arts.md), 0x3a0 later, as PL_FLAGS is (MHXX's
+// +0x23a8's bits). Found on the PC, quest 101 with a Great Sword and one art (Lion's Maw I): +0x2758 0, +0x275e 290
+// (0x122) at the quest's start; 0x91 written at +0x2758, the HUD's gauge for that art half full, 0x122 full, the art
+// ready. Ready: the gauge at its full value. The number of arts with a full value, 0 none (no hunter, a Prowler, values
+// that can't be a gauge's)
+#define PL_ARTS_GAUGE 0x2758u
+#define PL_ARTS_FULL  0x275eu
+int weapon_arts(uint32_t h, int gauge[3], int full[3]) {
+    int n = 0;
+    for (int k = 0; k < 3; k++) gauge[k] = full[k] = 0;
+    if (!h || weapon_prowler(h)) return 0;
+    for (int k = 0; k < 3; k++) {
+        int g = (int16_t)LD16(h + PL_ARTS_GAUGE + 2u * k), f = (int16_t)LD16(h + PL_ARTS_FULL + 2u * k);
+        if (f < 0 || f > 30000 || g < 0 || g > 30000) return 0;  // (not a gauge's: a hunter's layout not as known)
+        gauge[k] = g, full[k] = f;
+        n += f > 0;
+    }
+    return n;
+}
+
 int weapon_class(uint32_t h) {
     static uint32_t vts[16];
     static int n = -1;
