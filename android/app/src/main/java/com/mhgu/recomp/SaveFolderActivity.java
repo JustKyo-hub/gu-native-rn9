@@ -516,20 +516,34 @@ public class SaveFolderActivity extends Activity {
     /**
      * 1.2: khorne-ports/<PORT>/<SUB>, which 1.1 made in an empty khorne-ports/<PORT>: the save goes up to
      * khorne-ports/<PORT>, where the PC and the other devices look (as the button: copied, checked, backed up; two
-     * different saves: asked). Not now: asked again at the next start.
+     * different saves: asked). No save in it: nothing to lose, so done unasked. With one: asked once, and the answer kept
+     * (SaveFolder.answerLift): Cancel doesn't ask again (the Save folder screen's "Use khorne-ports" still does it).
      */
     private static void legacy(Activity a, Runnable then, Runnable next) {
         if (!SaveFolder.legacyKhorne(a)) { next.run(); return; }
         android.util.Log.i("MHGU", "save folder: " + SaveFolder.chosen(a) + " is 1.1's, inside khorne-ports' own: up to it");
-        khorneAsk(a, false, keep -> {
+        if (!SaveFolder.describe(SaveFolder.chosen(a)).valid) {
+            boolean keep = SaveFolder.describe(SaveFolder.khorneFolder(a)).valid;
+            android.util.Log.i("MHGU", "save folder: no save in it: up by itself" + (keep ? " (khorne-ports' own save kept)" : ""));
+            SaveFolder.answerLift(a, "auto");
             if (!SaveFolder.setPending(a, SaveFolder.khorneFolder(a), keep)) android.util.Log.e("MHGU", "save folder: the change couldn't be written");
             gate(a, then);
-        }, next);
+            return;
+        }
+        khorneAsk(a, false, keep -> {
+            SaveFolder.answerLift(a, "yes");
+            if (!SaveFolder.setPending(a, SaveFolder.khorneFolder(a), keep)) android.util.Log.e("MHGU", "save folder: the change couldn't be written");
+            gate(a, then);
+        }, () -> {
+            SaveFolder.answerLift(a, "cancel");
+            next.run();
+        });
     }
 
     /**
-     * 1.2, the start's card: khorne-ports is there with another port's saves and this port doesn't use it. Once; No asks
-     * again only when another port's folder appears there. Yes: as the button, before the game (gate again applies it).
+     * 1.2, the start's card: khorne-ports is there with another port's saves and this port doesn't use it. Once, whatever
+     * the answer (the Save folder screen's button stays for later). Yes: as the button, before the game (gate again applies
+     * it).
      */
     private static void offer(Activity a, Runnable then, Runnable next) {
         if (!SaveFolder.offerDue(a)) { next.run(); return; }
@@ -546,8 +560,10 @@ public class SaveFolderActivity extends Activity {
         Look.notice(a, "KHORNE-PORTS", (es ? "Encontré khorne-ports de tus otros ports: ¿guardar acá también las partidas de " + SaveFolder.KP_PORT + "?"
                                            : "I found khorne-ports from your other ports: keep " + SaveFolder.KP_PORT + "'s saves there too?")
                         + "\n" + list + "\n\n"
-                        + (es ? "Tu partida se copia ahí antes de cambiar nada, y queda una copia en save_backups."
-                              : "Your save is copied there before anything changes, and a copy is kept in save_backups."),
+                        + (es ? "Tu partida se copia ahí antes de cambiar nada, y queda una copia en save_backups. Se pregunta "
+                                + "una sola vez: después está en Carpeta de partidas."
+                              : "Your save is copied there before anything changes, and a copy is kept in save_backups. Asked "
+                                + "only once: later it is in Save folder."),
                 new Look.Choice(es ? "Sí" : "Yes", true, () -> {
                     SaveFolder.answerOffer(a, "yes");
                     if (!SaveFolder.hasAccess(a)) {  // (the permission first, on the Save folder screen, which goes on from there)
@@ -560,8 +576,7 @@ public class SaveFolderActivity extends Activity {
                         again.run();
                     }, next);
                 }),
-                new Look.Choice("No", false, () -> { SaveFolder.answerOffer(a, "no"); next.run(); }),
-                new Look.Choice(es ? "No volver a preguntar" : "Don't ask again", false, () -> { SaveFolder.answerOffer(a, "never"); next.run(); }));
+                new Look.Choice("No", false, () -> { SaveFolder.answerOffer(a, "no"); next.run(); }));
     }
 
     private static void check(Activity a, Runnable then, boolean ignoreInUse) {

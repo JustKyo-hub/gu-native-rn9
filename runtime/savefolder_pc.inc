@@ -9,7 +9,7 @@
 //     offered first: Google Drive for desktop's My Drive (Mi unidad), OneDrive, Dropbox (KHORNE_PORTS_CLOUDS=
 //     <label>=<folder>;...: a test's).
 //   - the start (savefolder_init): the card when another port made khorne-ports (khorne_offer.txt: answer=no|never,
-//     ports=; No asks again only when another port's folder appears there), another device's in-use mark asked about,
+//     ports=: asked once, whatever the answer; khorne_lift.txt too), another device's in-use mark asked about,
 //     the sync app's copies told (sync_copies_seen.txt: once each, never deleted), the save updated from another device
 //     (save_folder_seen.txt: the save as this PC last left it, written at a clean exit and every 5 minutes; a short
 //     notice over the game).
@@ -677,7 +677,9 @@ void savefolder_pc_menu(void) { SDL_DetachThread(SDL_CreateThread(menu_thread, "
 
 // ---- the start
 // 1.1 made "MHGU save" in an empty khorne-ports/MHGU (Android's Choose folder): the save goes up to khorne-ports/MHGU,
-// where every device looks (asked as the button asks; the old copy stays as it is). true: the folder is such a one
+// where every device looks (asked as the button asks; the old copy stays as it is). 1.2: no save in it, nothing to lose:
+// done unasked; with one, asked once and the answer kept (khorne_lift.txt: Cancel doesn't ask again; Save folder's "Use
+// khorne-ports" still does it). true: the folder is such a one (in khorne-ports already: the card isn't for it)
 static bool kp_legacy(void) {
     char port[PATHMAX], root[PATHMAX];
     u_parent(g_chosen_utf8, port, sizeof port);
@@ -685,34 +687,35 @@ static bool kp_legacy(void) {
     if (!g_chosen_utf8[0] || SDL_strcasecmp(u_name(g_chosen_utf8), "MHGU save") || SDL_strcasecmp(u_name(port), KP_PORT) ||
         (SDL_strcasecmp(u_name(root), KP) && SDL_strcasecmp(u_name(root), KP "-test")))
         return false;
+    char answer[16] = "", folder[PATHMAX] = "", state[PATHMAX + 40];
+    if (read_key("khorne_lift.txt", "answer", answer, sizeof answer) && answer[0] &&
+        read_key("khorne_lift.txt", "folder", folder, sizeof folder) && !SDL_strcasecmp(folder, g_chosen_utf8))
+        return true;  // (answered: not again)
     LOG("[save folder] %s is 1.1's, inside khorne-ports' own: up to it\n", g_chosen_utf8);
-    int keep = keep_which(port, true, false);
+    int keep;
+    SaveDesc here = describe_utf8(g_chosen_utf8);
+    if (!here.valid) {
+        keep = describe_utf8(port).valid ? 1 : 0;
+        LOG("[save folder] no save in it: up by itself%s\n", keep ? " (khorne-ports' own save kept)" : "");
+        snprintf(state, sizeof state, "answer=auto\nfolder=%s\n", g_chosen_utf8);
+    } else {
+        keep = keep_which(port, true, false);
+        snprintf(state, sizeof state, "answer=%s\nfolder=%s\n", keep >= 0 ? "yes" : "cancel", g_chosen_utf8);
+    }
+    write_file("khorne_lift.txt", state);
     if (keep >= 0) savefolder_set_pending(port, keep == 1);
     return true;
 }
-// The card (as Android's): khorne-ports is there with another port's saves and this port doesn't use it. Once; No asks
-// again only when another port's folder appears there. Yes: the change waits in save_folder_pending.txt (applied next).
+// The card (as Android's): khorne-ports is there with another port's saves and this port doesn't use it. Once, whatever
+// the answer (1.2; Save folder's button stays for later). Yes: the change waits in save_folder_pending.txt (applied next).
 static void kp_offer(void) {
     if (kp_uses()) return;
     char root[PATHMAX], used[64], answer[16] = "", ports[64] = "";
     if (!kp_found(root, sizeof root)) return;
     kp_others(root, used, sizeof used);
     if (!used[0]) return;
-    read_key("khorne_offer.txt", "answer", answer, sizeof answer);
-    read_key("khorne_offer.txt", "ports", ports, sizeof ports);
-    if (!strcmp(answer, "never")) return;
-    if (!strcmp(answer, "no")) {
-        bool fresh = false;
-        char seen[80], copy[64];
-        snprintf(seen, sizeof seen, ",%s,", ports);
-        snprintf(copy, sizeof copy, "%s", used);
-        for (char *p = strtok(copy, ","); p; p = strtok(NULL, ",")) {
-            char k[16];
-            snprintf(k, sizeof k, ",%s,", p);
-            if (!strstr(seen, k)) fresh = true;
-        }
-        if (!fresh) return;
-    }
+    (void)ports;
+    if (read_key("khorne_offer.txt", "answer", answer, sizeof answer) && answer[0]) return;  // (1.2: answered once, whatever the answer)
     char list[200] = "", text[1800];
     char copy[64];
     snprintf(copy, sizeof copy, "%s", used);
@@ -720,12 +723,14 @@ static void kp_offer(void) {
         snprintf(list + strlen(list), sizeof list - strlen(list), "\n- %s%s", p, L(": has saves there", ": con partidas ahí"));
     snprintf(text, sizeof text, "%s\n\n%s%s\n\n%s",
              L("I found khorne-ports from your other ports: keep MHGU's saves there too?", "Encontré khorne-ports de tus otros ports: ¿guardar acá también las partidas de MHGU?"),
-             root, list, L("Your save is copied there before anything changes, and a copy is kept in save_backups.",
-                           "Tu partida se copia ahí antes de cambiar nada, y queda una copia en save_backups."));
-    const char *buttons[] = {L("Yes", "Sí"), "No", L("Don't ask again", "No volver a preguntar")};
-    int a = sf_ask("KHORNE-PORTS", text, buttons, 3);
+             root, list, L("Your save is copied there before anything changes, and a copy is kept in save_backups. Asked only once: "
+                           "later it is in Save folder.",
+                           "Tu partida se copia ahí antes de cambiar nada, y queda una copia en save_backups. Se pregunta una sola "
+                           "vez: después está en Carpeta de partidas."));
+    const char *buttons[] = {L("Yes", "Sí"), "No"};
+    int a = sf_ask("KHORNE-PORTS", text, buttons, 2);
     char state[120];
-    snprintf(state, sizeof state, "answer=%s\nports=%s\n", a == 0 ? "yes" : a == 2 ? "never" : "no", used);
+    snprintf(state, sizeof state, "answer=%s\nports=%s\n", a == 0 ? "yes" : "no", used);
     write_file("khorne_offer.txt", state);
     if (a != 0) return;
     if (!kp_make(root)) {

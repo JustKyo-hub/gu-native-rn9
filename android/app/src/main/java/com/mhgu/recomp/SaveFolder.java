@@ -50,8 +50,10 @@ import java.util.zip.CRC32;
  *                            background, and at the start): changed since, and not by this device's own last run (its
  *                            in-use mark still there), the game says it came from another device (start_notice.txt,
  *                            which runtime/savefolder.c shows over the game)
- *   khorne_offer.txt         answer=no|never, ports=: the start's card answered (No asks again only when another port's
- *                            folder appears in khorne-ports)
+ *   khorne_offer.txt         answer=yes|no, ports=: the start's card answered (1.2: asked once, whatever the answer;
+ *                            1.1's "never" reads the same)
+ *   khorne_lift.txt          answer=auto|yes|cancel, folder=: 1.1's <SUB> in khorne-ports/<PORT> moved up by itself (no
+ *                            save in it), or asked once and answered
  *   sync_copies_seen.txt     the sync app's other copies (system_backup (1), MHGU (1), ... conflicted copy) already shown:
  *                            told once each, never deleted
  * khorne_root_test.txt (a debuggable build's only) names another khorne-ports folder, for tests.
@@ -605,17 +607,12 @@ final class SaveFolder {
         return s.toString();
     }
 
-    /** The start's card is due: khorne-ports is there with another port's saves, this port doesn't use it, not declined. */
+    /** The start's card is due: khorne-ports is there with another port's saves, this port doesn't use it (1.1's <SUB> in
+     *  it counts as using it), never answered (1.2: asked once, whatever the answer: the Save folder screen's button stays). */
     static boolean offerDue(Context c) {
-        if (usesKhorne(c) || !khorneRoot(c).isDirectory()) return false;
-        String used = usedPorts(others(c));
-        if (used.isEmpty()) return false;
-        Map<String, String> k = keys(file(c, "khorne_offer.txt"));
-        if ("never".equals(k.get("answer"))) return false;
-        if (!"no".equals(k.get("answer"))) return true;
-        List<String> then = Arrays.asList(String.valueOf(k.get("ports")).split(","));
-        for (String p : used.split(",")) if (!then.contains(p)) return true;  // (No: again only for a port new there)
-        return false;
+        if (usesKhorne(c) || inKhorneSub(c) || !khorneRoot(c).isDirectory()) return false;
+        if (usedPorts(others(c)).isEmpty()) return false;
+        return !keys(file(c, "khorne_offer.txt")).containsKey("answer");
     }
 
     static void answerOffer(Context c, String answer) {
@@ -718,8 +715,22 @@ final class SaveFolder {
 
     /** 1.1 made "<SUB>" in an empty khorne-ports/<PORT>: the save goes up to khorne-ports/<PORT>, where the PC and the other devices look. */
     static boolean legacyKhorne(Context c) {
+        return inKhorneSub(c) && !liftAnswered(c);
+    }
+    /** (1.2) The save folder is khorne-ports/<PORT>/<SUB>, 1.1's: in khorne-ports already. */
+    static boolean inKhorneSub(Context c) {
         File f = chosen(c);
         return f != null && f.getName().equals(SUB) && khorneFolder(c).equals(f.getParentFile());
+    }
+    /** (1.2) Moving 1.1's <SUB> up: done by itself (no save in it) or asked, for this folder (khorne_lift.txt): not again. */
+    static boolean liftAnswered(Context c) {
+        Map<String, String> k = keys(file(c, "khorne_lift.txt"));
+        File f = chosen(c);
+        return k.containsKey("answer") && f != null && f.getAbsolutePath().equals(k.get("folder"));
+    }
+    static void answerLift(Context c, String answer) {
+        File f = chosen(c);
+        AppHome.writeText(file(c, "khorne_lift.txt"), "answer=" + answer + "\nfolder=" + (f == null ? "" : f.getAbsolutePath()) + "\n");
     }
 
     // ---- 1.2: the game in the background (GameActivity's onStop and onStart, in this order on one thread)
