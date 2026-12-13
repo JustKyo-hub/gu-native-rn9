@@ -423,6 +423,7 @@ bool xpl_listing_decode(const uint8_t *i, XplListing *l) {
 // any other character, kept as it is (Japanese, which the font has). A hub's name from MHGU in Spanish showed in MHXX
 // as "?Ap?ntate!"
 uint16_t xpl_xx_fold(uint32_t c) {
+    if (c >= 0x10000) return '?';  // (past the font's plane: emoji and the like)
     static const char a0[] = " !cLoY|S\"ca\"--r-o+23'uP.,1o\"????";  // (U+00A0 to U+00BF)
     static const char c0[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";  // (U+00C0 to U+00FF)
     static const char ext_a[] =  // (U+0100 to U+017F)
@@ -436,6 +437,169 @@ uint16_t xpl_xx_fold(uint32_t c) {
     return 0;
 }
 
+// ---- (1.2) UTF-8 and UTF-16 whole: 1 to 4 bytes, surrogate pairs (before, past U+07FF each character was a '?')
+uint32_t xpl_utf8_next(const char **s) {
+    const uint8_t *p = (const uint8_t *)*s;
+    uint32_t c = p[0];
+    if (!c) return 0;
+    const int n = c < 0x80 ? 0 : c >= 0xf0 && c < 0xf5 ? 3 : c >= 0xe0 && c < 0xf0 ? 2 : c >= 0xc2 && c < 0xe0 ? 1 : -1;
+    if (n < 0) {
+        *s = (const char *)(p + 1);
+        return 0xfffd;
+    }
+    c = n == 0 ? c : n == 1 ? c & 0x1f : n == 2 ? c & 0x0f : c & 0x07;
+    for (int i = 1; i <= n; i++) {
+        if ((p[i] & 0xc0) != 0x80) {
+            *s = (const char *)(p + i);
+            return 0xfffd;
+        }
+        c = c << 6 | (p[i] & 0x3f);
+    }
+    *s = (const char *)(p + n + 1);
+    return c;
+}
+size_t xpl_utf8_put(uint32_t c, char *out, size_t cap, size_t o) {
+    uint8_t b[4];
+    int n;
+    if (c >= 0xd800 && c < 0xe000) c = 0xfffd;
+    if (c < 0x80) b[0] = (uint8_t)c, n = 1;
+    else if (c < 0x800) b[0] = (uint8_t)(0xc0 | c >> 6), b[1] = (uint8_t)(0x80 | (c & 0x3f)), n = 2;
+    else if (c < 0x10000)
+        b[0] = (uint8_t)(0xe0 | c >> 12), b[1] = (uint8_t)(0x80 | (c >> 6 & 0x3f)), b[2] = (uint8_t)(0x80 | (c & 0x3f)), n = 3;
+    else if (c < 0x110000)
+        b[0] = (uint8_t)(0xf0 | c >> 18), b[1] = (uint8_t)(0x80 | (c >> 12 & 0x3f)), b[2] = (uint8_t)(0x80 | (c >> 6 & 0x3f)),
+        b[3] = (uint8_t)(0x80 | (c & 0x3f)), n = 4;
+    else return o;
+    if (o + (size_t)n >= cap) return o;
+    for (int i = 0; i < n; i++) out[o + i] = (char)b[i];
+    out[o + n] = 0;
+    return o + (size_t)n;
+}
+size_t xpl_utf16_to_utf8(const uint8_t *u, int max_units, char *out, size_t cap) {
+    size_t o = 0;
+    if (cap) out[0] = 0;
+    for (int i = 0; i < max_units; i++) {
+        uint32_t c = (uint32_t)(u[2 * i] | u[2 * i + 1] << 8);
+        if (!c) break;
+        if (c >= 0xd800 && c < 0xdc00 && i + 1 < max_units) {
+            const uint32_t d = (uint32_t)(u[2 * i + 2] | u[2 * i + 3] << 8);
+            if (d >= 0xdc00 && d < 0xe000) c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00), i++;
+            else c = 0xfffd;
+        } else if (c >= 0xd800 && c < 0xe000) {
+            c = 0xfffd;
+        }
+        const size_t n = xpl_utf8_put(c, out, cap, o);
+        if (n == o) break;
+        o = n;
+    }
+    return o;
+}
+int xpl_utf8_to_utf16(const char *s, uint8_t *u, int max_units) {
+    int i = 0;
+    for (uint32_t c; i < max_units - 1 && (c = xpl_utf8_next(&s)) != 0;) {
+        if (c >= 0x10000) {
+            if (i + 2 > max_units - 1) break;  // (a pair never cut in two)
+            const uint32_t v = c - 0x10000, hi = 0xd800 + (v >> 10), lo = 0xdc00 + (v & 0x3ff);
+            u[2 * i] = (uint8_t)hi, u[2 * i + 1] = (uint8_t)(hi >> 8), u[2 * i + 2] = (uint8_t)lo, u[2 * i + 3] = (uint8_t)(lo >> 8);
+            i += 2;
+        } else {
+            u[2 * i] = (uint8_t)c, u[2 * i + 1] = (uint8_t)(c >> 8);
+            i++;
+        }
+    }
+    for (int k = i; k < max_units; k++) u[2 * k] = u[2 * k + 1] = 0;
+    return i;
+}
+size_t xpl_xx_fold_utf8(const char *s, char *out, size_t cap) {
+    size_t o = 0;
+    if (!cap) return 0;
+    out[0] = 0;
+    for (uint32_t c; (c = xpl_utf8_next(&s)) != 0;) {
+        const uint16_t f = xpl_xx_fold(c);
+        const size_t n = xpl_utf8_put(f ? f : c, out, cap, o);
+        if (n == o) break;
+        o = n;
+    }
+    return o;
+}
+
+// (1.2) Text for the MHGU game, whose font (the same in its five languages) has ASCII, Latin-1, Latin Extended-A, the CJK
+// ideographs, the CJK brackets and ・ ー, but no kana: hiragana and katakana (halfwidth too) as romaji, the fullwidth
+// Latin letters and digits as ASCII; the rest kept (kanji: the font has them)
+static const char *const KANA_ROMAJI[86] = {
+    "a", "a", "i", "i", "u", "u", "e", "e", "o", "o", "ka", "ga",
+    "ki", "gi", "ku", "gu", "ke", "ge", "ko", "go", "sa", "za", "shi", "ji",
+    "su", "zu", "se", "ze", "so", "zo", "ta", "da", "chi", "ji", "", "tsu",
+    "zu", "te", "de", "to", "do", "na", "ni", "nu", "ne", "no", "ha", "ba",
+    "pa", "hi", "bi", "pi", "fu", "bu", "pu", "he", "be", "pe", "ho", "bo",
+    "po", "ma", "mi", "mu", "me", "mo", "ya", "ya", "yu", "yu", "yo", "yo",
+    "ra", "ri", "ru", "re", "ro", "wa", "wa", "wi", "we", "wo", "n", "vu",
+    "ka", "ke",
+};
+static const uint16_t HALF_KANA[56] = {
+    0x30f2, 0x30a1, 0x30a3, 0x30a5, 0x30a7, 0x30a9, 0x30e3, 0x30e5, 0x30e7, 0x30c3,
+    0x30fc, 0x30a2, 0x30a4, 0x30a6, 0x30a8, 0x30aa, 0x30ab, 0x30ad, 0x30af, 0x30b1,
+    0x30b3, 0x30b5, 0x30b7, 0x30b9, 0x30bb, 0x30bd, 0x30bf, 0x30c1, 0x30c4, 0x30c6,
+    0x30c8, 0x30ca, 0x30cb, 0x30cc, 0x30cd, 0x30ce, 0x30cf, 0x30d2, 0x30d5, 0x30d8,
+    0x30db, 0x30de, 0x30df, 0x30e0, 0x30e1, 0x30e2, 0x30e4, 0x30e6, 0x30e8, 0x30e9,
+    0x30ea, 0x30eb, 0x30ec, 0x30ed, 0x30ef, 0x30f3,
+};
+#define NONE ((size_t)-1)
+#define NEXT xpl_utf8_next
+#define PUT(c) ((n = xpl_utf8_put((c), out, cap, o)) != o ? (o = n, 1) : 0)
+size_t xpl_gu_fold_utf8(const char *s, char *out, size_t cap) {
+    size_t o = 0, n;
+    if (!cap) return 0;
+    out[0] = 0;
+    size_t kana_at = NONE;  // (where the last kana's romaji starts in out: a small kana after it changes its vowel)
+    int sokuon = 0;         // (a small tsu: the next kana's first consonant doubled)
+    for (uint32_t c; (c = NEXT(&s)) != 0;) {
+        static const char *const vkana[4] = {"va", "vi", "ve", "vo"};
+        if (c >= 0xff66 && c <= 0xff9d) c = HALF_KANA[c - 0xff66];  // (halfwidth katakana)
+        const uint32_t h = c >= 0x30a1 && c <= 0x30f6 ? c - 0x60 : c;  // (katakana as hiragana)
+        const int k = h >= 0x3041 && h <= 0x3096 ? (int)(h - 0x3041) : -1;
+        const char *r = c >= 0x30f7 && c <= 0x30fa ? vkana[c - 0x30f7] : k >= 0 ? KANA_ROMAJI[k] : NULL;
+        if (!r) {
+            if (c == 0x30fc && kana_at != NONE) c = '-';  // (a long vowel after romaji)
+            else if (c >= 0xff01 && c <= 0xff5e) c -= 0xfee0;  // (fullwidth ASCII)
+            else if (c == 0xff62 || c == 0xff63) c += 0x300c - 0xff62;  // (halfwidth corner brackets: the font's 「」)
+            else if (c == 0xff9e || c == 0xff9f) continue;  // (halfwidth sound marks)
+            else if (c >= 0x10000) c = '?';  // (past the fonts' plane: emoji and the like)
+            sokuon = 0, kana_at = c == '-' ? kana_at : NONE;
+            if (!PUT(c)) break;
+            continue;
+        }
+        if (k == 0x22) {  // (small tsu)
+            sokuon = 1;
+            continue;
+        }
+        const int small_y = k == 0x42 || k == 0x44 || k == 0x46, small_v = k == 0 || k == 2 || k == 4 || k == 6 || k == 8;
+        if ((small_y || small_v) && kana_at != NONE && o > kana_at && strchr("aiueo", out[o - 1])) {
+            o--;  // (the kana before: its vowel replaced - kya, sha, ju, fa, ti, che)
+            const int sh = (o >= kana_at + 2 && out[o - 1] == 'h' && (out[o - 2] == 's' || out[o - 2] == 'c')) ||
+                           (o >= kana_at + 1 && out[o - 1] == 'j');
+            if (small_y && !sh && !PUT('y')) break;
+            if (!PUT((uint32_t)(small_y ? r[1] : r[0]))) break;
+            continue;
+        }
+        kana_at = o;
+        if (sokuon && r[0] && !strchr("aiueon", r[0]) && !PUT((uint32_t)(r[0] == 'c' ? 't' : r[0]))) break;
+        sokuon = 0;
+        int full = 0;
+        for (const char *t = r; *t; t++)
+            if (!PUT((uint32_t)*t)) {
+                full = 1;
+                break;
+            }
+        if (full) break;
+    }
+    out[o] = 0;
+    return o;
+}
+#undef PUT
+#undef NEXT
+#undef NONE
+
 void xpl_app_convert(int from, int to, const uint8_t *src, uint8_t *dst) {
     if (from == to) {
         memcpy(dst, src, 0x104);
@@ -447,13 +611,21 @@ void xpl_app_convert(int from, int to, const uint8_t *src, uint8_t *dst) {
     for (int i = 0; i + 2 < msg_to && i + 2 <= msg_from; i += 2) {  // (the last character of the field: 0)
         dst[0x18 + i] = src[0x18 + i], dst[0x18 + i + 1] = src[0x18 + i + 1];
         if (!src[0x18 + i] && !src[0x18 + i + 1]) break;
-        const uint16_t f = to == XPL_GAME_XX ? xpl_xx_fold((uint32_t)(src[0x18 + i] | src[0x18 + i + 1] << 8)) : 0;
-        if (f) dst[0x18 + i] = (uint8_t)f, dst[0x18 + i + 1] = 0;  // (1.2: as MHXX's font can show it, xpl_xx_fold)
     }
     const int rest_from = 0x18 + msg_from, rest_to = 0x18 + msg_to;
     const int n = 0x100 - (rest_from > rest_to ? rest_from : rest_to);
     memcpy(dst + rest_to, src + rest_from, (size_t)n);
     memcpy(dst + 0x100, src + 0x100, 4);  // (the data's size: 0xac in both)
+    // (1.2) the hub's message and the host's name (0x4c in MHXX's block, 0x54 in MHGU's) as the receiving game's font can
+    // show them: MHXX's has no Latin-1 (xpl_xx_fold), MHGU's no kana (xpl_gu_fold_utf8); written again only when changed
+    const int at[2] = {0x18, to == XPL_GAME_XX ? 0x4c : 0x54}, units[2] = {msg_to / 2, 10};
+    for (int k = 0; k < 2; k++) {
+        char t[200], g[200];
+        xpl_utf16_to_utf8(dst + at[k], units[k], t, sizeof t);
+        if (to == XPL_GAME_XX) xpl_xx_fold_utf8(t, g, sizeof g);
+        else xpl_gu_fold_utf8(t, g, sizeof g);
+        if (strcmp(t, g)) xpl_utf8_to_utf16(g, dst + at[k], units[k]);
+    }
 }
 
 // ---- the local network (LAN direct mode): on the same Wi-Fi the games meet with no hub server. A host listens on TCP

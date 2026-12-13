@@ -35,6 +35,7 @@
 // The host is station 0, the players 1.. in the order they come (the lowest free one).
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -87,6 +88,18 @@ void xpl_app_convert(int from_game, int to_game, const uint8_t src[0x104], uint8
 // (1.2) A character as MHXX's font can show it: Latin-1's and Latin Extended-A's as the nearest ASCII one, 0 for any other
 // (kept). xpl_app_convert uses it for a hub's name going to MHXX.
 uint16_t xpl_xx_fold(uint32_t c);
+// (1.2) UTF-8 and UTF-16 whole (1 to 4 bytes, surrogate pairs): the next character of UTF-8 text (0 at its end, U+FFFD
+// for a broken byte); a character appended at out[o] if it fits with the final 0 (the new length, o when it doesn't);
+// UTF-16 units (little endian, as the games keep them) to UTF-8; UTF-8 into at most max_units units with the final 0
+// (the rest of them 0)
+uint32_t xpl_utf8_next(const char **s);
+size_t xpl_utf8_put(uint32_t c, char *out, size_t cap, size_t o);
+size_t xpl_utf16_to_utf8(const uint8_t *u, int max_units, char *out, size_t cap);
+int xpl_utf8_to_utf16(const char *s, uint8_t *u, int max_units);
+// (1.2) Text as MHXX's game font can show it (xpl_xx_fold for each character), and as MHGU's can (kana as romaji, the
+// fullwidth ASCII as ASCII, the rest kept)
+size_t xpl_xx_fold_utf8(const char *s, char *out, size_t cap);
+size_t xpl_gu_fold_utf8(const char *s, char *out, size_t cap);
 
 int xpl_list(XplHub *out, int max);  // blocking (up to ~3 s): the server's hubs and the LAN's, or -1 (neither answered)
 

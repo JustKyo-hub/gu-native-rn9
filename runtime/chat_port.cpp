@@ -181,6 +181,7 @@ extern "C" void chat_port_init(void) {
     p.hub_send = hub_send;
     p.default_name = hunter_name;
     p.log = chat_log;
+    p.shown = chat::fold_kana;  // (1.2: the overlay's font has no Japanese - kana as romaji)
     chat::init(p);
     chat::test_shares(getenv("MHGU_TEST_CHAT_SHARE"));  // (tests)
     chat::OverlayPort o;
