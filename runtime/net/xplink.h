@@ -84,6 +84,9 @@ bool xpl_listing_decode(const uint8_t info[XPL_INFO_SIZE], XplListing *l);
 // The hub block of one game as the other game's (the same fields; the hub's message is 0x24 bytes in MHGU, 0x1c in
 // MHXX, and what follows it 8 bytes earlier in MHXX).
 void xpl_app_convert(int from_game, int to_game, const uint8_t src[0x104], uint8_t dst[0x104]);
+// (1.2) A character as MHXX's font can show it: Latin-1's and Latin Extended-A's as the nearest ASCII one, 0 for any other
+// (kept). xpl_app_convert uses it for a hub's name going to MHXX.
+uint16_t xpl_xx_fold(uint32_t c);
 
 int xpl_list(XplHub *out, int max);  // blocking (up to ~3 s): the server's hubs and the LAN's, or -1 (neither answered)
 

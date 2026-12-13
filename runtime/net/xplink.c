@@ -417,6 +417,25 @@ bool xpl_listing_decode(const uint8_t *i, XplListing *l) {
     return true;
 }
 
+// (1.2) A character for the MHXX game, whose font has ASCII and Japanese but no Latin-1 at all (its English translation's
+// and its Spanish patch's font alike: the patch writes Spanish without accents): Latin-1's and Latin Extended-A's letters
+// and signs as the nearest ASCII one (U+00A1 as !, U+00BF as ?, an accented letter as its plain one, U+00F1 as n); 0 for
+// any other character, kept as it is (Japanese, which the font has). A hub's name from MHGU in Spanish showed in MHXX
+// as "?Ap?ntate!"
+uint16_t xpl_xx_fold(uint32_t c) {
+    static const char a0[] = " !cLoY|S\"ca\"--r-o+23'uP.,1o\"????";  // (U+00A0 to U+00BF)
+    static const char c0[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";  // (U+00C0 to U+00FF)
+    static const char ext_a[] =  // (U+0100 to U+017F)
+        "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoOo"
+        "RrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+    typedef char sizes_ok[(sizeof a0 == 33 && sizeof c0 == 65 && sizeof ext_a == 129) ? 1 : -1];
+    (void)sizeof(sizes_ok);
+    if (c >= 0xa0 && c < 0xc0) return (uint8_t)a0[c - 0xa0];
+    if (c >= 0xc0 && c < 0x100) return (uint8_t)c0[c - 0xc0];
+    if (c >= 0x100 && c < 0x180) return (uint8_t)ext_a[c - 0x100];
+    return 0;
+}
+
 void xpl_app_convert(int from, int to, const uint8_t *src, uint8_t *dst) {
     if (from == to) {
         memcpy(dst, src, 0x104);
@@ -428,6 +447,8 @@ void xpl_app_convert(int from, int to, const uint8_t *src, uint8_t *dst) {
     for (int i = 0; i + 2 < msg_to && i + 2 <= msg_from; i += 2) {  // (the last character of the field: 0)
         dst[0x18 + i] = src[0x18 + i], dst[0x18 + i + 1] = src[0x18 + i + 1];
         if (!src[0x18 + i] && !src[0x18 + i + 1]) break;
+        const uint16_t f = to == XPL_GAME_XX ? xpl_xx_fold((uint32_t)(src[0x18 + i] | src[0x18 + i + 1] << 8)) : 0;
+        if (f) dst[0x18 + i] = (uint8_t)f, dst[0x18 + i + 1] = 0;  // (1.2: as MHXX's font can show it, xpl_xx_fold)
     }
     const int rest_from = 0x18 + msg_from, rest_to = 0x18 + msg_to;
     const int n = 0x100 - (rest_from > rest_to ? rest_from : rest_to);
