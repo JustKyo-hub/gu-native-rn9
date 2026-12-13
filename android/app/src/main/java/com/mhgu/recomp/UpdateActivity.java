@@ -56,6 +56,7 @@ public class UpdateActivity extends Activity {
     private Updater.Download download;
     private File apk;          // the APK downloaded and checked (kept for Try again after an install that didn't finish)
     private boolean backedUp;  // (the save's backup made: once for this screen)
+    private volatile int session = -1;  // (the install's session while Android asks: CONFIRM)
     private String failure;    // FAILED's text
     private long done, total;  // DOWNLOADING's
     private TextView title, body, line;
@@ -117,6 +118,7 @@ public class UpdateActivity extends Activity {
             case CHANGES: show(State.AVAILABLE); break;
             case VERIFYING: case BACKUP: break;  // (a moment: it ends by itself)
             case PERMISSION: show(State.AVAILABLE); break;
+            case CONFIRM: dropSession(); leave(); break;
             default: leave();
         }
     }
@@ -300,9 +302,14 @@ public class UpdateActivity extends Activity {
                 title.setText(es ? "CONFIRMA LA INSTALACIÓN" : "CONFIRM THE INSTALL");
                 body.setText(es ? "Android te pide que confirmes la actualización a la " + release.version + ": toca Actualizar en su "
                                   + "pantalla. La app se cierra mientras se instala; después ábrela otra vez.\n\n" + playProtectLine()
+                                  + "\n\nSi no aparece ninguna pantalla de Android, toca Reintentar (no se descarga otra vez)."
                                 : "Android asks you to confirm the update to " + release.version + ": tap Update on its screen. "
-                                  + "The app closes while it installs; then open it again.\n\n" + playProtectLine());
-                choices(new Look.Choice(es ? "Cerrar" : "Close", false, this::leave));
+                                  + "The app closes while it installs; then open it again.\n\n" + playProtectLine()
+                                  + "\n\nIf no screen of Android's shows, tap Try again (nothing downloads again).");
+                // (Android's question, or Play Protect's, that never showed: the session given up and asked again, the APK
+                // already downloaded and checked; Close gives it up too, so nothing installs later by itself)
+                choices(new Look.Choice(es ? "Reintentar" : "Try again", false, () -> { dropSession(); retry(); }),
+                        new Look.Choice(es ? "Cerrar" : "Close", false, () -> { dropSession(); leave(); }));
                 break;
             case FAILED:
                 title.setText(es ? "NO SE INSTALÓ" : "NOT INSTALLED");
@@ -398,6 +405,12 @@ public class UpdateActivity extends Activity {
         }, "update-download").start();
     }
 
+    private void dropSession() {
+        int id = session;
+        session = -1;
+        if (id != -1) Updater.abandon(this, id);
+    }
+
     /** Try again: an APK already downloaded and checked goes on to the install; else the download again. */
     private void retry() {
         if (apk != null && apk.isFile()) backupAndInstall();
@@ -476,7 +489,7 @@ public class UpdateActivity extends Activity {
                 if (!backedUp) Log.i(TAG, "updater: save backup: " + SaveBackup.beforeUpdate(this, to));
                 backedUp = true;
                 Notices.updating(this, to);
-                Updater.install(this, file);
+                session = Updater.install(this, file);
             } catch (Exception e) {
                 Log.w(TAG, "updater: " + e);
                 err = e instanceof SaveBackup.Failed ? reason(new Updater.Refused("backup", e.getMessage())) : reason(e);
@@ -515,6 +528,7 @@ public class UpdateActivity extends Activity {
         Notices.updating(c, null);
         UpdateActivity a = live;
         if (a == null) return;
+        a.session = -1;  // (it ended: nothing to give up)
         a.runOnUiThread(() -> {
             boolean es = a.es;
             String m = message == null || message.isEmpty() ? "" : " (" + message + ")";

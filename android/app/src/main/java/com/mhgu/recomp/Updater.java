@@ -381,8 +381,11 @@ final class Updater {
     // ---- the install
     static final String ACTION_STATUS = "com.mhgu.recomp.UPDATE_STATUS";
 
-    /** The APK into a PackageInstaller session, committed: Android asks the player, then UpdateReceiver hears. */
-    static void install(Context c, File apk) throws IOException {
+    /**
+     * The APK into a PackageInstaller session, committed: Android asks the player, then UpdateReceiver hears. Returns the
+     * session's id (abandon).
+     */
+    static int install(Context c, File apk) throws IOException {
         PackageInstaller pi = c.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         p.setAppPackageName(c.getPackageName());
@@ -402,12 +405,23 @@ final class Updater {
             PendingIntent status = PendingIntent.getBroadcast(c, id, i, flags);
             s.commit(status.getIntentSender());
             Log.i(TAG, "updater: session " + id + " committed (" + apk.length() + " bytes)");
+            return id;
         } catch (IOException | RuntimeException e) {
             try {
                 pi.abandonSession(id);
             } catch (Exception ignored) {
             }
             throw e instanceof IOException ? (IOException) e : new IOException(e);
+        }
+    }
+
+    /** A session of ours that hasn't finished, given up (a question of Android's or Play Protect's that never showed). */
+    static void abandon(Context c, int id) {
+        try {
+            c.getPackageManager().getPackageInstaller().abandonSession(id);
+            Log.i(TAG, "updater: session " + id + " abandoned");
+        } catch (RuntimeException e) {  // (finished, or not ours any more)
+            Log.i(TAG, "updater: session " + id + ": " + e.getMessage());
         }
     }
 
