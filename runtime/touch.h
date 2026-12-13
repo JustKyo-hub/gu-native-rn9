@@ -146,6 +146,14 @@ bool touch_profile_export_app(int n);
 void touch_profile_import_wait(int n);
 void touch_profile_import_poll(void);
 bool touch_profile_said(char *out, size_t size);
+// (1.2) Control profiles of the other ports (MHXX, MH4U, MH3U) on this device (profile_port.h: the copies each one keeps
+// in Documents/<PORT>/profiles, the .zip files their Export made, khorne-ports' of 1.1): looked for again, how many; one's
+// line ("MHXX · Profile 2 · Bow") and folder; one imported into slot n, converted, its pictures too (IMPORT_*). A .zip of
+// another port's chosen with Import is converted as well. What had no equivalent here, touch_profile_said. The MHXX,
+// MH4U and MH3U ports' the same
+int touch_profile_find(void);
+void touch_profile_found(int i, char *title, size_t tsize, char *where, size_t wsize);
+int touch_profile_import_found(int n, int i);
 // (1.0.2, T18, GU#258) A Show row of the settings ([Touch] Show*, TB_*) with the emulator-style layout in use: whether its
 // button of that layout shows (1, 0; -1 not that layout, or a setting it has no button for), and shown or hidden there
 // at once, as its editor's Hide (the layout in use and its profile's file written; false: not that layout, an editor open)

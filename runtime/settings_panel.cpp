@@ -66,6 +66,7 @@ namespace {
 enum class View { Main, Page, Keyboard, CloseChanges, Exit, Restart, Reset, Move, Conflicts, KeyCapture, Keybinds, TouchButtons,
                   ComboEdit, PadCapture, PadList, PadMap, ImportSave, Licenses, Remove, OpenSite, OpenDiscord, Profiles,
                   ProfileSlot,
+                  ProfileOther,  // (1.2: a profile of another port's into the slot: profile_other_rows)
                   ColourPreset,  // (a colour preset's page: Graphics & Audio > Colour > Preset n, 1.0.2)
                   Chat, Friends, ChatOn,  // (the chat's pages and its question: settings_chat.inc)
                   Verify,  // (Verify game files: runtime/verify.c)
@@ -4708,14 +4709,14 @@ const char *const TB_TITLES[TB_COUNT] = {"Attacks (A / X)", "Evade (B)", "Guard 
                                          "L and R in menus", "D-pad in menus", "Hunter Arts with a controller",
                                          "Long press hides the controls", "Slide between buttons: both pressed",
                                          "Camera on the right half only", "Map button", "Weapon tree button", "Hunter Arts buttons", "Auto-run button",
-                                         "Item wheel", "Use the item picked on the wheel"};
+                                         "Item wheel", "Use the item picked on the wheel", "Hide the game's Hunter Arts panel"};
 const char *const TB_KEYS[TB_COUNT] = {"ShowAttacks", "ShowDodge", "ShowGuard", "ShowSheathe", "ShowPlus", "ShowMinus", "ShowDpad",
                                        "ShowL", "ShowZL", "ShowZR", "ShowL3", "ShowR3", "ShowStick", "ShowRanged", "ShowFire",
                                        "ShowSecond", "ShowAim", "ShowRangedSpecial", "ShowAmmo", "ShowItemArrows", "ShowMenuZL",
                                        "ShowMenuZR", "ShowMenuPad", "StickRun", "GuardSlide", "ShowLockOn", "FloatingStick",
                                        "ShowMenuLR", "DpadInMenus", "ArtsWithController", "HoldToHide", "SlideBoth",
                                        "CameraRightHalf", "ShowMapButton", "ShowWeaponTree", "ShowArtButtons", "AutoRunButton",
-                                       "ItemWheel", "ItemWheelUse"};
+                                       "ItemWheel", "ItemWheelUse", "HideArtsPanel"};
 // (their rows' order: each way of a button by it - keeping the guard by Guard, the run and the floating stick by the stick,
 // the D-pad in menus by the D-pad -, the menu pad before the tabs that go with it; the Hunter Arts' taps with a controller
 // last, a controller's way. The floating stick and the Arts' taps have rows of their own elsewhere: tb_elsewhere)
@@ -4723,9 +4724,9 @@ const int TB_ORDER[TB_COUNT] = {TB_ATTACKS, TB_DODGE, TB_GUARD, TB_GUARD_SLIDE, 
                                 TB_DPAD_MENUS, TB_L, TB_ZL, TB_LOCKON, TB_MAP_BUTTON, TB_WEAPON_TREE, TB_ZR, TB_L3, TB_R3, TB_STICK,
                                 TB_FLOAT_STICK, TB_STICK_RUN, TB_RUN_BUTTON,
                                 TB_RANGED, TB_FIRE, TB_SECOND, TB_AIM, TB_RSPECIAL, TB_AMMO, TB_ITEM_ARROWS, TB_MENU_PAD, TB_MENU_LR,
-                                TB_MENU_ZL, TB_MENU_ZR, TB_ART_BUTTONS, TB_ITEM_WHEEL, TB_WHEEL_USE, TB_ARTS_PAD, TB_HOLD_HIDE,
+                                TB_MENU_ZL, TB_MENU_ZR, TB_ART_BUTTONS, TB_HIDE_ARTS_HUD, TB_ITEM_WHEEL, TB_WHEEL_USE, TB_ARTS_PAD, TB_HOLD_HIDE,
                                 TB_CAM_RIGHT};
-static_assert(TB_COUNT == 39, "TB_ORDER: a place for each of the touch settings");
+static_assert(TB_COUNT == 40, "TB_ORDER: a place for each of the touch settings");
 int s_combo;  // the combined button being edited
 // (S2) Combined button k in the lists: the first six always, then each one used (its buttons, its controller button or
 // key) and the one after the last used, up to TOUCH_COMBOS: the rest start empty and out of the way
@@ -4818,6 +4819,7 @@ void touch_button_rows(std::vector<Row> &r) {
 // touch_profile_*), not on the menu's settings; replacing or emptying a slot asks for a second tap. The layout editor's
 // Profile window does the same. The MH4U port's the same rows and texts
 int s_profile = 1;        // the slot View::ProfileSlot shows
+int s_found_n = 0;        // (1.2) the other ports' profiles View::ProfileOther lists (touch_profile_find)
 std::string s_prof_arm;   // the row tapped once that a second tap confirms ("" none)
 std::string s_prof_said;  // what the last action did (a note under the rows)
 // (1.1, A10) a slot's title: "Profile 3", or with the name the player gave it, "Profile 3: Bow"
@@ -4952,8 +4954,64 @@ void profile_slot_rows(std::vector<Row> &r) {
 #endif
     });
     r.back().help = tr("Puts a profile from a .zip made with Export in this slot, with its pictures.");
+    // (1.2) a profile of another of the four ports (MHGU, MHXX, MH4U, MH3U) found on this device, converted into this slot
+    action(r, "ps.other", tr("Import from another game"), []() {
+        s_prof_arm.clear(), s_prof_said.clear();
+        s_found_n = touch_profile_find();
+        push(View::ProfileOther, "po.0");
+    });
+    r.back().help = tr("Brings a profile of MHGU, MHXX, MH4U or MH3U on this device into this slot: the buttons both games have go where they were, with their pictures, and the page says which ones this game hasn't.");
     if (!s_prof_said.empty()) note(r, "ps.said", s_prof_said);
     action(r, "ps.back", tr("Back"), []() { s_prof_arm.clear(), pop(); });
+}
+// (1.2) Import from another game: the other ports' profiles found on this device (the copies each keeps in
+// Documents/<GAME>/profiles, the .zip files their Export made, khorne-ports' of 1.1), each one's tap bringing it into the
+// slot (a second tap where the slot holds one); a .zip chosen by hand as Import's; the search again. What came, and what
+// has no equivalent here, said below. The MHXX, MH4U and MH3U ports' the same rows and texts
+void profile_other_rows(std::vector<Row> &r) {
+    touch_profile_import_poll();  // (Android, Choose a file: the .zip the app's screen copied in)
+    char said[600];
+    if (touch_profile_said(said, sizeof said)) s_prof_said = said, s_prof_arm.clear();
+    const int n = s_profile;
+    const bool used = touch_profile_kind(n) >= 0;
+    if (s_found_n > 0) note(r, "po.what", fmt("Into profile %d. Found on this device:", n));
+    for (int i = 0; i < s_found_n; i++) {
+        const std::string id = "po." + std::to_string(i);
+        char title[160], where[160];
+        touch_profile_found(i, title, sizeof title, where, sizeof where);
+        action(r, id, s_prof_arm == id ? std::string(tr("Tap again to replace it")) : std::string(title), [id, i, n, used]() {
+            if (used && s_prof_arm != id) {
+                s_prof_arm = id;
+                return;
+            }
+            s_prof_arm.clear(), s_prof_said.clear();
+            touch_profile_import_found(n, i);
+        });
+        r.back().value = where;
+        r.back().help = tr("Its buttons into this slot, where they were in that game, with their pictures. A second tap if the slot already holds a profile.");
+    }
+    if (s_found_n <= 0)
+        note(r, "po.none", tr("No profiles of the other games on this device yet. From 1.2 each game keeps a copy of its profiles in Documents/<game>/profiles; a .zip made with Export works too (Choose a file)."));
+    action(r, "po.file", tr(s_prof_arm == "po.file" ? "Tap again to replace it" : "Choose a file"), [n, used]() {
+        if (used && s_prof_arm != "po.file") {
+            s_prof_arm = "po.file";
+            return;
+        }
+        s_prof_arm.clear(), s_prof_said.clear();
+#ifdef __ANDROID__
+        touch_profile_import_wait(n);
+        ui_request_activity("importProfile");
+#else
+        pc_profile_import(n);
+#endif
+    });
+    r.back().help = tr("A .zip made with Export in any of the four games: another game's is converted, as the ones above.");
+    action(r, "po.again", tr("Look again"), []() {
+        s_prof_arm.clear();
+        s_found_n = touch_profile_find();
+    });
+    if (!s_prof_said.empty()) note(r, "po.said", s_prof_said);
+    action(r, "po.back", tr("Back"), []() { s_prof_arm.clear(), pop(); });
 }
 // The layout group's places on the menu (MENU.md 3.1): the profiles' link on Controls (a desktop with no touch screen too:
 // its profiles hold the HUD, which Move the HUD edits), the pictures and the floating stick on Touch controls
@@ -5170,6 +5228,7 @@ std::vector<Row> rows_for_view(bool *open) {
     if (s.view == View::PadCapture) { pad_capture_rows(r); return r; }
     if (s.view == View::Profiles) { profile_rows(r); return r; }
     if (s.view == View::ProfileSlot) { profile_slot_rows(r); return r; }
+    if (s.view == View::ProfileOther) { profile_other_rows(r); return r; }  // (1.2)
     if (s.view == View::ColourPreset) { colour_preset_rows(r); return r; }
     if (s.view == View::PadList) { pad_list_rows(r); return r; }
     if (s.view == View::PadMap) { pad_map_rows(r); return r; }
@@ -5353,8 +5412,10 @@ struct PhoneHelp {
 const PhoneHelp PHONE_HELP[] = {
     {"AutoRunButton", "With Run with the stick on: its small circle with a padlock shown as a button of its own whenever you can run, above the stick or where you put it in Customize controls and HUD. A tap and the hunter runs forward by itself, steered with the camera; another tap, the stick, drawing the weapon or a menu end it.",
      "Con Correr con la palanca activado: su circulito con candado se ve como un botón propio siempre que puedas correr, arriba de la palanca o donde lo pongas en Personalizar controles y HUD. Un toque y el cazador corre solo hacia adelante, guiado con la cámara; otro toque, la palanca, desenvainar o un menú lo terminan."},
-    {"ShowArtButtons", "Buttons of their own for your Hunter Arts in a quest (1, 2, 3, as many as you have): a tap performs that art as a tap on its row of the HUD's panel does, with the controls of your Control Type. Move them or make them bigger in Customize controls and HUD; the panel still shows how full each one is.",
-     "Botones propios para tus Artes de caza en una misión (1, 2, 3, tantos como tengas): un toque hace esa arte como un toque en su fila del panel del HUD, con los controles de tu Tipo de control. Muévelos o agrándalos en Personalizar controles y HUD; el panel sigue mostrando cuánto está cargada cada una."},
+    {"ShowArtButtons", "Buttons of their own for your Hunter Arts in a quest (1, 2, 3, as many as you have): a tap performs that art as a tap on its row of the HUD's panel does, with the controls of your Control Type. A ring round each one fills with its charge; until it is full the button is faded and does nothing, and when the art is ready the ring turns green and the button works. Move them or make them bigger in Customize controls and HUD.",
+     "Botones propios para tus Artes de caza en una misión (1, 2, 3, tantos como tengas): un toque hace esa arte como un toque en su fila del panel del HUD, con los controles de tu Tipo de control. Un anillo alrededor de cada uno se llena con su carga; hasta que se llena el botón está atenuado y no hace nada, y cuando el arte está lista el anillo se pone verde y el botón funciona. Muévelos o agrándalos en Personalizar controles y HUD."},
+    {"HideArtsPanel", "With the Hunter Arts buttons on: the game's own panel of Hunter Arts off the screen, for a cleaner view while you use the buttons (their rings show each art's charge). Off: the panel stays.",
+     "Con los botones de Artes de caza activados: el panel de Artes de caza del juego desaparece de la pantalla, para una vista más limpia mientras usas los botones (sus anillos muestran la carga de cada arte). Apagado: el panel queda."},
     {"ShowWeaponTree", "The port's own button, in the Smithy while it shows a weapon (Forge, Upgrade): a tap opens that weapon's tree, with what you have and wear, the weapons before it and the next ones as ?. The right stick's click opens it too; off, the click is the game's (and a mod's). Move it or make it bigger with Customize controls and HUD.",
      "Un botón propio del port, en la herrería mientras muestra un arma (Forjar, Mejorar): un toque abre el árbol de esa arma, con las que tienes y la equipada, las anteriores y las siguientes como ?. El clic de la palanca derecha también lo abre; apagado, el clic queda para el juego (y sus mods). Muévelo o agrándalo con Personalizar controles y HUD."},  // (1.0.2)
     {"RenderScale", "The size of the 3D picture against the screen's. Lower runs faster and looks softer.",
@@ -5439,7 +5500,8 @@ const PhoneHelp PHONE_HELP[] = {
     {"Controls", "Auto: they show while no controller is connected. Never: only the settings button stays.",
      "Automático: se ven mientras no haya un mando conectado. Nunca: solo queda el botón de opciones."},
     {"MoveHUD", "On: with the touch controls the HUD has an arrangement of its own, out of your thumbs' way. Off: the same HUD as without them.", "Activado: con los controles táctiles el HUD tiene un acomodo propio, lejos de los pulgares. Desactivado: el mismo HUD que sin ellos."},
-    {"CameraSpeed", "How far the camera turns for a drag.", "Cuánto gira la cámara al arrastrar."},
+    {"CameraSpeed", "How far the camera turns for a drag: at 1.00x about 90 degrees for a drag the screen's height, the same in the four ports; up to 5.00x.",
+     "Cuánto gira la cámara al arrastrar: con 1,00x unos 90 grados por un arrastre del alto de la pantalla, igual en los cuatro ports; hasta 5,00x."},
     {"Opacity", "How solid the touch controls look.", "Qué tan sólidos se ven los controles táctiles."},
     {"Vibration", "A short vibration when you press a touch control.", "Una vibración corta al tocar un control."},
     {"PhoneRumble", "The game's rumble on the phone too, with or without a controller.", "La vibración del juego también en el teléfono, con o sin mando."},
@@ -6490,6 +6552,7 @@ std::string view_title() {
                     : s.view == View::PadCapture ? "Press a controller button"
                     : s.view == View::Profiles   ? "Control profiles"
                     : s.view == View::ProfileSlot ? "Control profile"
+                    : s.view == View::ProfileOther ? "Import from another game"
                     : s.view == View::PadList    ? "Map a controller"
                     : s.view == View::PadMap     ? "Map a controller"
                     : s.view == View::KeyCapture ? "Press the key for chat (Esc: cancel)"
@@ -7242,7 +7305,8 @@ void touch_panel(bool *open, const Config &before) {
         y += chat_first_row(chat_can_say(), false, y) + pad;
         y += error_text(y, left, end - left);
         list_rect = ImRect(left, y, end, bottom);
-    } else if (s.view == View::TouchButtons || s.view == View::Profiles || s.view == View::ProfileSlot || s.view == View::Chat ||
+    } else if (s.view == View::TouchButtons || s.view == View::Profiles || s.view == View::ProfileSlot || s.view == View::ProfileOther ||
+               s.view == View::Chat ||
                s.view == View::Friends || s.view == View::ColourPreset) {
         float y = top + error_text(top, left, end - left);
         list_rect = ImRect(left, y, end, bottom);
