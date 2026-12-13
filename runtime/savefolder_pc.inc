@@ -254,17 +254,34 @@ static void fingerprint_utf8(const char *utf8, char *out, size_t size) {
 }
 
 // ---- khorne-ports
-// (1.2) A test's home (MHGU_HOME) never sees the player's khorne-ports: two PC test runs of 1.2 found
-// %APPDATA%\khorne-ports.txt, their scripted keys took the start's card, and the player's synced save was used. In a
-// test's home the registry is the home's own khorne-ports.txt and no sync app's folder is offered, unless the test
-// names them (KHORNE_PORTS_REGISTRY, KHORNE_PORTS_CLOUDS)
+// (1.2) A test's run (a home of its own, MHGU_HOME, or any MHGU_TEST_ variable) never sees the player's khorne-ports: two
+// PC test runs of 1.2 found %APPDATA%\khorne-ports.txt, their scripted keys took the start's card, and the player's
+// synced save was used. There khorne-ports is off (no registry, no sync app's folder, so no card) unless the test
+// names its own (KHORNE_PORTS_REGISTRY, KHORNE_PORTS_CLOUDS)
+static bool kp_test_run(void) {
+    static int known = -1;  // (once: a test's MHGU_TEST_ANSWER is used up as it answers)
+    if (known >= 0) return known != 0;
+    char v[8];
+    bool test = u_env("MHGU_HOME", v, sizeof v);
+#ifdef _WIN32
+    wchar_t *env = test ? NULL : GetEnvironmentStringsW();
+    for (const wchar_t *e = env; env && *e; e += wcslen(e) + 1)
+        if (!_wcsnicmp(e, L"MHGU_TEST_", 10)) {
+            test = true;
+            break;
+        }
+    if (env) FreeEnvironmentStringsW(env);
+#else
+    extern char **environ;
+    for (char **e = environ; e && *e && !test; e++) test = !strncmp(*e, "MHGU_TEST_", 10);
+#endif
+    known = test;
+    return test;
+}
 static bool kp_registry(char *out, size_t size) {
     if (u_env("KHORNE_PORTS_REGISTRY", out, size)) return true;
     char base[PATHMAX];
-    if (u_env("MHGU_HOME", base, sizeof base)) {
-        u_join(out, size, base, "khorne-ports.txt");
-        return true;
-    }
+    if (kp_test_run()) return false;  // (a test without its own: none, khorne-ports off)
 #ifdef _WIN32
     if (!u_env("APPDATA", base, sizeof base)) return false;
 #else
@@ -303,7 +320,7 @@ static int clouds(Place *out, int max) {
         }
         return n;
     }
-    if (u_env("MHGU_HOME", t, sizeof t)) return 0;  // (a test's home: no sync app's folder, kp_registry)
+    if (kp_test_run()) return 0;  // (a test without its own: none, kp_test_run)
 #ifdef _WIN32
     DWORD drives = GetLogicalDrives();
     for (int d = 2; d < 26; d++) {
