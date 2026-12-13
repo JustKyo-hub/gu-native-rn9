@@ -66,6 +66,7 @@ namespace {
 enum class View { Main, Page, Keyboard, CloseChanges, Exit, Restart, Reset, Move, Conflicts, KeyCapture, Keybinds, TouchButtons,
                   ComboEdit, PadCapture, PadList, PadMap, ImportSave, Licenses, Remove, OpenSite, OpenDiscord, Profiles,
                   ProfileSlot,
+                  ProfileOther,  // (1.2: a profile of another port's into the slot: profile_other_rows)
                   ColourPreset,  // (a colour preset's page: Graphics & Audio > Colour > Preset n, 1.0.2)
                   Chat, Friends, ChatOn,  // (the chat's pages and its question: settings_chat.inc)
                   Verify,  // (Verify game files: runtime/verify.c)
@@ -4802,6 +4803,7 @@ void touch_button_rows(std::vector<Row> &r) {
 // touch_profile_*), not on the menu's settings; replacing or emptying a slot asks for a second tap. The layout editor's
 // Profile window does the same. The MH4U port's the same rows and texts
 int s_profile = 1;        // the slot View::ProfileSlot shows
+int s_found_n = 0;        // (1.2) the other ports' profiles View::ProfileOther lists (touch_profile_find)
 std::string s_prof_arm;   // the row tapped once that a second tap confirms ("" none)
 std::string s_prof_said;  // what the last action did (a note under the rows)
 // (1.1, A10) a slot's title: "Profile 3", or with the name the player gave it, "Profile 3: Bow"
@@ -4936,8 +4938,64 @@ void profile_slot_rows(std::vector<Row> &r) {
 #endif
     });
     r.back().help = tr("Puts a profile from a .zip made with Export in this slot, with its pictures.");
+    // (1.2) a profile of another of the four ports (MHGU, MHXX, MH4U, MH3U) found on this device, converted into this slot
+    action(r, "ps.other", tr("Import from another game"), []() {
+        s_prof_arm.clear(), s_prof_said.clear();
+        s_found_n = touch_profile_find();
+        push(View::ProfileOther, "po.0");
+    });
+    r.back().help = tr("Brings a profile of MHGU, MHXX, MH4U or MH3U on this device into this slot: the buttons both games have go where they were, with their pictures, and the page says which ones this game hasn't.");
     if (!s_prof_said.empty()) note(r, "ps.said", s_prof_said);
     action(r, "ps.back", tr("Back"), []() { s_prof_arm.clear(), pop(); });
+}
+// (1.2) Import from another game: the other ports' profiles found on this device (the copies each keeps in
+// Documents/<GAME>/profiles, the .zip files their Export made, khorne-ports' of 1.1), each one's tap bringing it into the
+// slot (a second tap where the slot holds one); a .zip chosen by hand as Import's; the search again. What came, and what
+// has no equivalent here, said below. The MHXX, MH4U and MH3U ports' the same rows and texts
+void profile_other_rows(std::vector<Row> &r) {
+    touch_profile_import_poll();  // (Android, Choose a file: the .zip the app's screen copied in)
+    char said[600];
+    if (touch_profile_said(said, sizeof said)) s_prof_said = said, s_prof_arm.clear();
+    const int n = s_profile;
+    const bool used = touch_profile_kind(n) >= 0;
+    if (s_found_n > 0) note(r, "po.what", fmt("Into profile %d. Found on this device:", n));
+    for (int i = 0; i < s_found_n; i++) {
+        const std::string id = "po." + std::to_string(i);
+        char title[160], where[160];
+        touch_profile_found(i, title, sizeof title, where, sizeof where);
+        action(r, id, s_prof_arm == id ? std::string(tr("Tap again to replace it")) : std::string(title), [id, i, n, used]() {
+            if (used && s_prof_arm != id) {
+                s_prof_arm = id;
+                return;
+            }
+            s_prof_arm.clear(), s_prof_said.clear();
+            touch_profile_import_found(n, i);
+        });
+        r.back().value = where;
+        r.back().help = tr("Its buttons into this slot, where they were in that game, with their pictures. A second tap if the slot already holds a profile.");
+    }
+    if (s_found_n <= 0)
+        note(r, "po.none", tr("No profiles of the other games on this device yet. From 1.2 each game keeps a copy of its profiles in Documents/<game>/profiles; a .zip made with Export works too (Choose a file)."));
+    action(r, "po.file", tr(s_prof_arm == "po.file" ? "Tap again to replace it" : "Choose a file"), [n, used]() {
+        if (used && s_prof_arm != "po.file") {
+            s_prof_arm = "po.file";
+            return;
+        }
+        s_prof_arm.clear(), s_prof_said.clear();
+#ifdef __ANDROID__
+        touch_profile_import_wait(n);
+        ui_request_activity("importProfile");
+#else
+        pc_profile_import(n);
+#endif
+    });
+    r.back().help = tr("A .zip made with Export in any of the four games: another game's is converted, as the ones above.");
+    action(r, "po.again", tr("Look again"), []() {
+        s_prof_arm.clear();
+        s_found_n = touch_profile_find();
+    });
+    if (!s_prof_said.empty()) note(r, "po.said", s_prof_said);
+    action(r, "po.back", tr("Back"), []() { s_prof_arm.clear(), pop(); });
 }
 // The layout group's places on the menu (MENU.md 3.1): the profiles' link on Controls (a desktop with no touch screen too:
 // its profiles hold the HUD, which Move the HUD edits), the pictures and the floating stick on Touch controls
@@ -5154,6 +5212,7 @@ std::vector<Row> rows_for_view(bool *open) {
     if (s.view == View::PadCapture) { pad_capture_rows(r); return r; }
     if (s.view == View::Profiles) { profile_rows(r); return r; }
     if (s.view == View::ProfileSlot) { profile_slot_rows(r); return r; }
+    if (s.view == View::ProfileOther) { profile_other_rows(r); return r; }  // (1.2)
     if (s.view == View::ColourPreset) { colour_preset_rows(r); return r; }
     if (s.view == View::PadList) { pad_list_rows(r); return r; }
     if (s.view == View::PadMap) { pad_map_rows(r); return r; }
@@ -6473,6 +6532,7 @@ std::string view_title() {
                     : s.view == View::PadCapture ? "Press a controller button"
                     : s.view == View::Profiles   ? "Control profiles"
                     : s.view == View::ProfileSlot ? "Control profile"
+                    : s.view == View::ProfileOther ? "Import from another game"
                     : s.view == View::PadList    ? "Map a controller"
                     : s.view == View::PadMap     ? "Map a controller"
                     : s.view == View::KeyCapture ? "Press the key for chat (Esc: cancel)"
@@ -7225,7 +7285,8 @@ void touch_panel(bool *open, const Config &before) {
         y += chat_first_row(chat_can_say(), false, y) + pad;
         y += error_text(y, left, end - left);
         list_rect = ImRect(left, y, end, bottom);
-    } else if (s.view == View::TouchButtons || s.view == View::Profiles || s.view == View::ProfileSlot || s.view == View::Chat ||
+    } else if (s.view == View::TouchButtons || s.view == View::Profiles || s.view == View::ProfileSlot || s.view == View::ProfileOther ||
+               s.view == View::Chat ||
                s.view == View::Friends || s.view == View::ColourPreset) {
         float y = top + error_text(top, left, end - left);
         list_rect = ImRect(left, y, end, bottom);

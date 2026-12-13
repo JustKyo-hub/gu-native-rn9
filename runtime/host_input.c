@@ -718,6 +718,14 @@ static void control_poll(void) {
                 if (touch_profile_said(said, sizeof said)) LOG("[control] profilezip: %s\n", said);
                 continue;
             }
+            if (!strcmp(cmd, "profileother")) {  // profileother <slot> [found]: the other ports' profiles looked for (the
+                                                 // settings' Import from another game), the found one imported (1.2)
+                char said[600];
+                int found = touch_profile_find();
+                if (arg2[0] && atoi(arg2) >= 0 && atoi(arg2) < found) touch_profile_import_found(atoi(arg), atoi(arg2));
+                if (touch_profile_said(said, sizeof said)) LOG("[control] profileother: %s\n", said);
+                continue;
+            }
             if (!strcmp(cmd, "finger")) { finger_command(line); continue; }
             if (!strcmp(cmd, "touchedit")) { touch_edit_begin(); continue; }  // (as from the settings menu: once it is closed)
             if (!strcmp(cmd, "fakewindow")) { touch_test_window(atoi(arg)); continue; }  // fakewindow <ms> (runtime/touch.cpp)

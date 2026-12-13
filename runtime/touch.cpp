@@ -105,6 +105,8 @@ const char *host_input_real_pad_name(void);  // (runtime/host_input.c: the contr
 #include "touch.h"
 #include "weapon_tree.h"  // (1.0.2: the Smithy's weapon tree, its button)
 #include "item_wheel.h"   // (1.2: the item wheel, its button and the long press on the item bar)
+#include "profile_port.h" // (1.2: another port's control profile, converted)
+#include <functional>
 
 volatile int g_touch_hud;
 // (runtime/hud_parts.h: the HUD's parts in both arrangements, for the render thread; sizes and opacities start at 1, so
@@ -118,6 +120,12 @@ volatile float g_hud_shift_dx[HP_COUNT], g_hud_shift_dy[HP_COUNT];
 volatile int g_hud_edit_prof = -1;
 volatile int g_hud_prof_now;
 volatile float g_hud_arts_top = HUD_ARTS_TOP_GAME;
+
+// (1.2) the visible folder's copy of the profiles for the other ports (further down, after Export): a slot's file just
+// written (its path), slot n, every slot
+void profile_mirror_path(const char *path);
+void profile_mirror(int n);
+void profile_mirror_all();
 
 namespace {
 
@@ -901,6 +909,7 @@ bool save_layout_file(const char *path, const Layout &l, const EditPanel *ep) {
     bool ok = !ferror(f);
     ok = fclose(f) == 0 && ok;
     if (!ok) rt_logf("[touch] could not save %s\n", path);
+    if (ok) profile_mirror_path(path);  // (1.2: a slot's file: its copy for the other ports)
     return ok;
 }
 void save_layout(const Layout &l, const EditPanel &ep) {
@@ -1890,6 +1899,7 @@ void ensure_loaded(State &s) {
     g_style = s.layout.style;
     rt_logf("[touch] layout: %s, profile %d, %s\n", from, s.layout.profile,
             s.layout.kind == KIND_EMU ? "emulator-style" : "the port's own");
+    profile_mirror_all();  // (1.2: the profiles' copies for the other ports, as they are)
 }
 
 // (menu: the menu's own, dropped as it closes; fresh: a press that starts (logged at its first update); ctl, part:
@@ -2600,7 +2610,7 @@ void prof_action(State &s, int a) {
         else if (n == s.open_slot || n == s.layout.profile) prof_say(s, "Profile %d is in use or being edited: it can't be emptied", n);
         else if (!again) s.prof_arm = a, prof_say(s, "Tap Delete again to empty profile %d", n);
         else if (remove(profile_path(n).c_str()) != 0) prof_say(s, "Profile %d couldn't be emptied", n);
-        else prof_refresh(s), prof_say(s, "Profile %d emptied", n), rt_logf("[touch] profiles: profile %d emptied\n", n);
+        else prof_refresh(s), prof_say(s, "Profile %d emptied", n), rt_logf("[touch] profiles: profile %d emptied\n", n), profile_mirror(n);
         break;
     }
 }
@@ -6821,28 +6831,19 @@ extern "C" void touch_profile_zip_name(int n, char *out, size_t size) {
 #endif
     snprintf(out, size, "MHGU_profile_%02d_%04d-%02d-%02d.zip", n, tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
 }
-extern "C" bool touch_profile_export(int n, const char *path) {
+// Slot n's file and pictures into the .zip `path` (UTF-8): Export's, and the visible folder's copy (profile_mirror). 0
+// done, 1 the slot is empty, 2 it couldn't be written. (The caller holds g_lock)
+int profile_zip(int n, const char *path) {
     Layout l;
     std::string text, tmp = profiles_dir() + "/export.tmp";
-    {
-        std::lock_guard<std::mutex> lk(g_lock);
-        State &s = g_s;
-        ensure_loaded(s);
-        if (n < 1 || n > PROFILES_N) return false;
-        if (n == s.layout.profile) keep_in_use(s.layout);  // (in use with no file of its own yet: written now)
-        if (!load_layout_file(profile_path(n).c_str(), &l, nullptr)) {
-            io_say("Profile %d is empty", n);
-            return false;
-        }
-        // (its file as this version writes it: the combined buttons it takes from the settings, for one from before)
-        l.profile = n, l.profile_line = true;
-        if (!make_folder(profiles_dir()) || !save_layout_file(tmp.c_str(), l, nullptr) || !read_text(tmp.c_str(), &text)) {
-            remove(tmp.c_str());
-            io_say("It couldn't be done. Is the save folder there?");
-            return false;
-        }
+    if (!load_layout_file(profile_path(n).c_str(), &l, nullptr)) return 1;
+    // (its file as this version writes it: the combined buttons it takes from the settings, for one from before)
+    l.profile = n, l.profile_line = true;
+    if (!make_folder(profiles_dir()) || !save_layout_file(tmp.c_str(), l, nullptr) || !read_text(tmp.c_str(), &text)) {
         remove(tmp.c_str());
+        return 2;
     }
+    remove(tmp.c_str());
     std::vector<std::string> names, data;
     auto picture = [&](const char *name) {
         std::string bytes;
@@ -6850,8 +6851,9 @@ extern "C" bool touch_profile_export(int n, const char *path) {
         if (!read_text((images_dir() + "/" + name).c_str(), &bytes)) return;  // (named, and gone: left out)
         names.push_back(name), data.push_back(std::move(bytes));
     };
-    for (int i = 0; i < C_LAID; i++) picture(l.image[i]);
+    for (int i = 0; i < C_COUNT; i++) picture(l.image[i]);  // (the menu pad's tabs' too)
     picture(l.knob);
+    for (int k = 0; k < l.wpic_n; k++) picture(l.wpic[k].file);  // (1.2: the pictures for one weapon go along too)
     std::vector<std::string> zipped(names.size());
     std::vector<ZipItem> items;
     items.push_back({ZIP_PROFILE, text.data(), text.size()});
@@ -6860,18 +6862,177 @@ extern "C" bool touch_profile_export(int n, const char *path) {
         items.push_back({zipped[i].c_str(), data[i].data(), data[i].size()});
     }
     if (!zip_write(path, items.data(), (int)items.size())) {
-        rt_logf("[touch] profiles: profile %d not exported: %s\n", n, SDL_GetError());
-        io_say("It couldn't be done. Is the save folder there?");
-        return false;
+        rt_logf("[touch] profiles: profile %d not written into %s: %s\n", n, path, SDL_GetError());
+        return 2;
+    }
+    rt_logf("[touch] profiles: profile %d written with %d picture(s) into %s\n", n, (int)names.size(), path);
+    return 0;
+}
+extern "C" bool touch_profile_export(int n, const char *path) {
+    {
+        std::lock_guard<std::mutex> lk(g_lock);
+        State &s = g_s;
+        ensure_loaded(s);
+        if (n < 1 || n > PROFILES_N) return false;
+        if (n == s.layout.profile) keep_in_use(s.layout);  // (in use with no file of its own yet: written now)
+        if (int r = profile_zip(n, path)) {
+            if (r == 1) io_say("Profile %d is empty", n);
+            else io_say("It couldn't be done. Is the save folder there?");
+            return false;
+        }
     }
     const char *base = strrchr(path, '/');
     if (const char *b2 = strrchr(path, '\\')) base = !base || b2 > base ? b2 : base;
-    rt_logf("[touch] profiles: profile %d exported with %d picture(s) to %s\n", n, (int)names.size(), path);
     char t[400];
     snprintf(t, sizeof t, T("Exported: %s"), base ? base + 1 : path);
     std::lock_guard<std::mutex> io(g_io_lock);
     g_io_said = t;
     return true;
+}
+// (1.2) Another port's profile (profile_port.h): its text in this port's lines, what of it has no equivalent here, its
+// pictures. The places to look in, this port's own copy of its profiles (profile_mirror) and the last search's finds
+const profport::Game SELF_GAME = profport::GAME_GU;
+profport::Game g_import_hint = profport::GAME_NONE;  // (a found .zip's port, for its Import: touch_profile_import_found)
+bool profile_key_known(const char *key) { return ctl_by_key(key) >= 0 || member_by_key(key) >= 0; }
+float screen_aspect() { return g_s.w > 0 && g_s.h > 0 ? g_s.w / g_s.h : 16.0f / 9.0f; }
+std::string mirror_dir() {
+    const profport::Places at = profport::places_here();
+    return at.documents.empty() ? std::string() : at.documents + "/" + profport::game_name(SELF_GAME) + "/profiles";
+}
+// (the caller holds g_lock) Slot n's copy in Documents/MHGU/profiles (profport::mirror_name) written again, or taken away
+// with the slot empty; without access there (Android without all files' access) nothing
+void profile_mirror(int n) {
+    const std::string dir = mirror_dir();
+    if (dir.empty() || n < 1 || n > PROFILES_N) return;
+    const std::string zip = dir + "/" + profport::mirror_name(SELF_GAME, n);
+    if (!is_file(profile_path(n))) {
+        if (is_file(zip)) remove(zip.c_str());
+        return;
+    }
+    if (!make_folders(dir)) return;
+    profile_zip(n, utf8_of(zip).c_str());
+}
+void profile_mirror_path(const char *path) {  // (a slot's file of the profiles' folder: its slot's)
+    const std::string p = path, dir = profiles_dir() + "/profile_";
+    if (p.size() != dir.size() + 6 || p.compare(0, dir.size(), dir) != 0 || p.compare(p.size() - 4, 4, ".txt") != 0) return;
+    profile_mirror(atoi(p.c_str() + dir.size()));
+}
+void profile_mirror_all() {  // (once a session, at the first load: each slot's copy as its file is, where older or missing)
+    const std::string dir = mirror_dir();
+    if (dir.empty()) return;
+    for (int n = 1; n <= PROFILES_N; n++) {
+        const std::string zip = dir + "/" + profport::mirror_name(SELF_GAME, n);
+        struct stat a, b;
+        const bool has = stat(profile_path(n).c_str(), &a) == 0, copy = stat(zip.c_str(), &b) == 0;
+        if (has != copy || (has && a.st_mtime > b.st_mtime)) profile_mirror(n);
+    }
+}
+std::vector<profport::Found> g_found;  // (touch_profile_find's)
+// A .zip's profile text (this port's entry, or the 3DS ports' mh4u_profile.txt), "" none
+std::string zip_profile_text(const std::string &path) {
+    Unzip z;
+    std::string text;
+    if (unzip_open(&z, utf8_of(path).c_str()) == UNZIP_OK) {
+        for (int i = 0; i < z.count && text.empty(); i++) {
+            const UnzipEntry *e = &z.entries[i];
+            if (e->dir || (e->flags & 1) || e->size > ZIP_PROFILE_MOST || (strcmp(e->name, ZIP_PROFILE) && strcmp(e->name, "mh4u_profile.txt")))
+                continue;
+            const std::string tmp = profiles_dir() + "/found.tmp";
+            make_folder(profiles_dir());
+            if (unzip_extract(&z, i, utf8_of(tmp).c_str(), nullptr, nullptr) == UNZIP_OK) read_text(tmp.c_str(), &text);
+            remove(tmp.c_str());
+        }
+    }
+    unzip_close(&z);
+    return text;
+}
+std::string file_profile_text(const std::string &path) {
+    std::string t;
+    struct stat st;
+    return stat(path.c_str(), &st) == 0 && st.st_size <= (off_t)ZIP_PROFILE_MOST && read_text(path.c_str(), &t) ? t : std::string();
+}
+// A profile's text into slot n, as Import does: another port's converted first; its pictures by name from pic(name, &bytes).
+// what: where it came from (the log). IMPORT_*; the page's line said
+int import_text(int n, std::string text, profport::Game from, const std::function<bool(const std::string &, std::string *)> &pic,
+                const std::string &what) {
+    profport::Converted conv;
+    const bool other = from != profport::GAME_NONE && from != SELF_GAME;
+    if (other) {
+        conv = profport::convert(text, from, SELF_GAME, screen_aspect(), profile_key_known, g_language == 1);
+        text = conv.text;
+    }
+    Layout l;
+    parse_layout(text, &l, nullptr);
+    int why = IMPORT_OK, pics = 0;
+    // (its pictures into the images folder: the same picture there already, or a name nothing has; the profile's lines
+    // with the name it has here)
+    std::vector<std::string> names;
+    auto named = [&](const char *f) {
+        if (f[0] && zip_picture_name(f) && std::find(names.begin(), names.end(), f) == names.end()) names.push_back(f);
+    };
+    for (int i = 0; i < C_COUNT; i++) named(l.image[i]);
+    named(l.knob);
+    for (int k = 0; k < l.wpic_n; k++) named(l.wpic[k].file);
+    const std::string images = images_dir();
+    for (const std::string &name : names) {
+        std::string got, there;
+        if (!pic(name, &got)) continue;  // (named, and not there: left as it is, as a profile whose picture is gone)
+        if (!make_folder(profiles_dir()) || !make_folder(images)) {
+            why = IMPORT_FAILED;
+            break;
+        }
+        std::string stem = name, ext, final_name;
+        const size_t dot = stem.rfind('.');
+        ext = stem.substr(dot), stem.resize(dot);
+        for (int k = 1; k < 100 && final_name.empty(); k++) {
+            const std::string cand = k == 1 ? name : stem + "_" + std::to_string(k) + ext, at = images + "/" + cand;
+            if (!is_file(at)) {
+                if (write_text(at, got)) final_name = cand;
+                else why = IMPORT_FAILED;
+                break;
+            }
+            if (read_text(at.c_str(), &there) && there == got) final_name = cand;
+        }
+        if (final_name.empty() && why == IMPORT_OK) why = IMPORT_FAILED;
+        if (why != IMPORT_OK) break;
+        pics++;
+        if (final_name != name) {
+            for (int i = 0; i < C_COUNT; i++)
+                if (name == l.image[i]) snprintf(l.image[i], IMAGE_NAME, "%s", final_name.c_str());
+            if (name == l.knob) snprintf(l.knob, IMAGE_NAME, "%s", final_name.c_str());
+            for (int k = 0; k < l.wpic_n; k++)
+                if (name == l.wpic[k].file) snprintf(l.wpic[k].file, IMAGE_NAME, "%s", final_name.c_str());
+            rt_logf("[touch] profiles: import: the picture %s is %s here (another one had its name)\n", name.c_str(), final_name.c_str());
+        }
+    }
+    if (why == IMPORT_OK) {
+        std::lock_guard<std::mutex> lk(g_lock);
+        State &s = g_s;
+        ensure_loaded(s);
+        l.profile = n, l.profile_line = true;
+        if (editing(s) || !profile_store(l)) why = IMPORT_FAILED;
+        else if (n == s.layout.profile) profile_in_use(s, l, "the settings' Import");  // (the one in use: replaced, as asked)
+    }
+    rt_logf("[touch] profiles: import into %d from %s%s%s: %s (%d picture(s)%s)\n", n, what.c_str(), other ? ", a profile of " : "",
+            other ? profport::game_name(from) : "", why == IMPORT_OK ? "done" : "failed", pics,
+            other ? (", " + std::to_string(conv.placed) + " controls placed, " + std::to_string(conv.missing.size()) + " without an equivalent").c_str() : "");
+    if (why != IMPORT_OK) {
+        io_say("It couldn't be done. Is the save folder there?");
+    } else if (!other) {
+        io_say("Imported into profile %d", n);
+    } else {
+        char t[600];
+        snprintf(t, sizeof t, T("From %s: %d controls into profile %d."), profport::game_name(from), conv.placed, n);
+        std::string said = t;
+        if (!conv.missing.empty()) {
+            said += std::string(" ") + T("Not in this game:") + " ";
+            for (size_t i = 0; i < conv.missing.size(); i++) said += (i ? ", " : "") + conv.missing[i];
+            said += ".";
+        }
+        std::lock_guard<std::mutex> io(g_io_lock);
+        g_io_said = said;
+    }
+    return why;
 }
 extern "C" int touch_profile_import(int n, const char *path) {
     if (n < 1 || n > PROFILES_N) return IMPORT_FAILED;
@@ -6892,7 +7053,8 @@ extern "C" int touch_profile_import(int n, const char *path) {
         total += e->size;
         if (zip_escapes(nm)) why = IMPORT_ESCAPES;
         else if (e->flags & 1) why = IMPORT_NOT_PROFILE;
-        else if (!strcmp(nm, ZIP_PROFILE) && !e->dir && prof < 0 && e->size <= ZIP_PROFILE_MOST) prof = i;
+        else if ((!strcmp(nm, ZIP_PROFILE) || !strcmp(nm, "mh4u_profile.txt")) && !e->dir && prof < 0 && e->size <= ZIP_PROFILE_MOST)
+            prof = i;  // (1.2: the 3DS ports' too, converted: import_text)
         else if (!strcmp(nm, "images/") && e->dir) continue;
         else if (!strncmp(nm, "images/", 7) && !e->dir && zip_picture_name(nm + 7) && e->size <= ZIP_PICTURE_MOST) pics.push_back(i);
         else why = IMPORT_NOT_PROFILE;
@@ -6909,57 +7071,28 @@ extern "C" int touch_profile_import(int n, const char *path) {
             kind = at == 0 || text[at - 1] == '\n';
         if (why == IMPORT_OK && !kind) why = IMPORT_NOT_PROFILE;
     }
-    Layout l;
-    if (why == IMPORT_OK) {
-        parse_layout(text, &l, nullptr);
-        std::string images = images_dir();
-        if (!pics.empty() && !make_folder(images)) why = IMPORT_FAILED;
-        for (size_t p = 0; p < pics.size() && why == IMPORT_OK; p++) {
-            const char *name = z.entries[pics[p]].name + 7;
-            std::string got, there, part = images + "/import.tmp";
-            if (unzip_extract(&z, pics[p], utf8_of(part).c_str(), nullptr, nullptr) != UNZIP_OK || !read_text(part.c_str(), &got)) {
-                remove(part.c_str());
-                why = IMPORT_NOT_PROFILE;
-                break;
-            }
-            // (its name in the folder: the same picture there already, or a name nothing has)
-            std::string stem = name, ext, final_name;
-            size_t dot = stem.rfind('.');
-            ext = stem.substr(dot), stem.resize(dot);
-            for (int k = 1; k < 100 && final_name.empty(); k++) {
-                std::string cand = k == 1 ? std::string(name) : stem + "_" + std::to_string(k) + ext;
-                std::string at = images + "/" + cand;
-                if (!is_file(at)) {
-                    if (rename(part.c_str(), at.c_str()) == 0) final_name = cand;
-                    else why = IMPORT_FAILED;
-                    break;
+    if (why == IMPORT_OK) {  // (1.2: this port's or another's, the pictures it names from the .zip's images/)
+        const profport::Game from = profport::game_of_text(text, g_import_hint != profport::GAME_NONE ? g_import_hint
+                                                                 : !strcmp(z.entries[prof].name, "mh4u_profile.txt") ? profport::GAME_4U : SELF_GAME);
+        const std::string part = images_dir() + "/import.tmp";
+        auto pic = [&](const std::string &name, std::string *got) {
+            for (int p : pics)
+                if (name == z.entries[p].name + 7) {
+                    make_folder(profiles_dir()), make_folder(images_dir());
+                    const bool ok = unzip_extract(&z, p, utf8_of(part).c_str(), nullptr, nullptr) == UNZIP_OK && read_text(part.c_str(), got);
+                    remove(part.c_str());
+                    return ok;
                 }
-                if (read_text(at.c_str(), &there) && there == got) final_name = cand;
-            }
-            remove(part.c_str());
-            if (final_name.empty() && why == IMPORT_OK) why = IMPORT_FAILED;
-            if (final_name != name) {  // (the profile's lines with the name it has here)
-                for (int i = 0; i < C_COUNT; i++)
-                    if (!strcmp(l.image[i], name)) snprintf(l.image[i], IMAGE_NAME, "%s", final_name.c_str());
-                if (!strcmp(l.knob, name)) snprintf(l.knob, IMAGE_NAME, "%s", final_name.c_str());
-                rt_logf("[touch] profiles: import: the picture %s is %s here (another one had its name)\n", name, final_name.c_str());
-            }
-        }
+            return false;
+        };
+        const int r = import_text(n, text, from, pic, path);
+        unzip_close(&z);
+        return r;
     }
     unzip_close(&z);
-    if (why == IMPORT_OK) {
-        std::lock_guard<std::mutex> lk(g_lock);
-        State &s = g_s;
-        ensure_loaded(s);
-        l.profile = n, l.profile_line = true;
-        if (editing(s) || !profile_store(l)) why = IMPORT_FAILED;
-        else if (n == s.layout.profile) profile_in_use(s, l, "the settings' Import");  // (the one in use: replaced, as asked)
-    }
-    rt_logf("[touch] profiles: import into %d from %s: %s (%d picture(s))\n", n, path,
-            why == IMPORT_OK ? "done" : why == IMPORT_ESCAPES ? "turned down, a path goes outside"
-            : why == IMPORT_NOT_PROFILE ? "turned down, not a control profile" : "failed", (int)pics.size());
-    if (why == IMPORT_OK) io_say("Imported into profile %d", n);
-    else if (why == IMPORT_ESCAPES) io_say("That .zip has files that would go outside its folder: it was not imported.");
+    rt_logf("[touch] profiles: import into %d from %s: %s\n", n, path,
+            why == IMPORT_ESCAPES ? "turned down, a path goes outside" : why == IMPORT_NOT_PROFILE ? "turned down, not a control profile" : "failed");
+    if (why == IMPORT_ESCAPES) io_say("That .zip has files that would go outside its folder: it was not imported.");
     else if (why == IMPORT_NOT_PROFILE) io_say("That .zip is not a control profile of this game.");
     else io_say("It couldn't be done. Is the save folder there?");
     return why;
@@ -6992,6 +7125,39 @@ extern "C" bool touch_profile_said(char *out, size_t size) {
     snprintf(out, size, "%s", g_io_said.c_str());
     g_io_said.clear();
     return true;
+}
+extern "C" int touch_profile_find(void) {
+    g_found = profport::find(SELF_GAME, profport::places_here(), zip_profile_text, file_profile_text);
+    rt_logf("[touch] profiles: %d of the other ports' found\n", (int)g_found.size());
+    for (const profport::Found &f : g_found) rt_logf("[touch] profiles:   %s (%s)\n", profport::title(f, false).c_str(), f.path.c_str());
+    return (int)g_found.size();
+}
+extern "C" void touch_profile_found(int i, char *title, size_t tsize, char *where, size_t wsize) {
+    const bool ok = i >= 0 && i < (int)g_found.size();
+    if (tsize) snprintf(title, tsize, "%s", ok ? profport::title(g_found[i], g_language == 1).c_str() : "");
+    if (wsize) snprintf(where, wsize, "%s", ok ? g_found[i].where.c_str() : "");
+}
+extern "C" int touch_profile_import_found(int n, int i) {
+    if (n < 1 || n > PROFILES_N || i < 0 || i >= (int)g_found.size()) return IMPORT_FAILED;
+    const profport::Found f = g_found[i];
+    if (f.zip) {
+        g_import_hint = f.game;
+        const int r = touch_profile_import(n, utf8_of(f.path).c_str());
+        g_import_hint = profport::GAME_NONE;
+        return r;
+    }
+    // (a profile's file in a folder - khorne-ports' of 1.1 -: its pictures in images/ beside it)
+    const std::string text = file_profile_text(f.path), dir = f.path.substr(0, f.path.find_last_of('/'));
+    if (text.empty() || text.find("layout_kind ") == std::string::npos) {
+        io_say("That .zip is not a control profile of this game.");
+        return IMPORT_NOT_PROFILE;
+    }
+    auto pic = [&](const std::string &name, std::string *got) {
+        struct stat st;
+        const std::string at = dir + "/images/" + name;
+        return stat(at.c_str(), &st) == 0 && st.st_size <= (off_t)ZIP_PICTURE_MOST && read_text(at.c_str(), got);
+    };
+    return import_text(n, text, f.game, pic, f.path);
 }
 // (1.0.2, T18, GU#258) The settings' Show rows of the game's buttons the emulator-style layout has too: with that layout
 // in use they show and hide its button (its editor's Hide, kept in the layout), so Show L3 / Show R3 work there as well.
@@ -7042,6 +7208,7 @@ extern "C" bool touch_profile_clear(int n) {
     if (n < 1 || n > PROFILES_N || n == s.layout.profile || editing(s)) return false;
     bool ok = remove(profile_path(n).c_str()) == 0;
     if (ok) rt_logf("[touch] profiles: profile %d emptied (the settings)\n", n);
+    if (ok) profile_mirror(n);  // (1.2: its copy goes too)
     return ok;
 }
 
