@@ -3958,7 +3958,11 @@ extern "C" void touch_input(bool pad_connected, bool typing, uint64_t *buttons, 
     s.run = want && (keep || now >= s.run_x_until);
     if (s.run && !ran) s.run_t0 = now;
     const bool r_own = (*buttons & B(BTN_R)) != 0;  // (fix1208: a control's R, RUN_R_GAP)
-    if (r_own && !s.r_own && ran && s.run && !s.r_gap_until) {
+    // (v12) Not for X and A in a sprint whose R is kept (keep, above): a combined button's R + X + A reached the game as
+    // X + A for the gap and R after it, and with the stick's run the A+X+R button did X + A's move instead of what R + X
+    // + A does, as it did with the Run button or a controller's R held (Discord 1581345982015082677, MHXX). The run's R
+    // held through is the press's R then, as a controller's R held through a sprint
+    if (r_own && !s.r_own && ran && s.run && !s.r_gap_until && !keep) {
         s.r_gap_until = now + RUN_R_GAP, s.r_gap_frame = g_present_count, s.r_gap_max = now + RUN_R_GAP_MAX;
         s.r_gap_owed = false;
         if (dbg) rt_logf("[touch] run: R pressed by a control while the run held it: R let go a moment (a new press)\n");

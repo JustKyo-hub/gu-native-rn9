@@ -155,6 +155,14 @@ static int make_copy(const char *from, const char *to, char *why, size_t why_siz
         if (ph[i].p_type == PT_LOAD && ph[i].p_vaddr + ph[i].p_memsz > top) top = ph[i].p_vaddr + ph[i].p_memsz;
         if (ph[i].p_type == PT_NOTE) free_ph = &ph[i];  // (the build's notes: read by no one at run time)
     }
+    // (v12) No PT_NOTE: Zig 0.13's link, the phone builder's (build_game.py --zig-cc), writes none, its --build-id
+    // dropped (PyPI's ziglang 0.13.0 for aarch64-linux-android with link_android_zig's flags: PHDR, three LOADs, DYNAMIC,
+    // GNU_RELRO, GNU_EH_FRAME and GNU_STACK). Every library made on a phone stopped here on a CPU without LSE, and the
+    // game said it didn't match the app (gu-native #359: a Redmi 25062RN2DL, a Snapdragon 685). Its PT_GNU_STACK then:
+    // Android's linker reads it for no library (bionic's linker_phdr.cpp, linker.cpp and linker_main.cpp name it nowhere;
+    // the stack is the process's), so the slot is free as a PT_NOTE's is
+    for (int i = 0; i < e->e_phnum && !free_ph; i++)
+        if (ph[i].p_type == PT_GNU_STACK) free_ph = &ph[i];
     if (!free_ph) { snprintf(why, why_size, "%s: no room for a segment", from); goto out; }
     uint64_t seg_addr = (top + SEG_ALIGN - 1) & ~(uint64_t)(SEG_ALIGN - 1);
     uint64_t seg_off = (size + SEG_ALIGN - 1) & ~(uint64_t)(SEG_ALIGN - 1);
