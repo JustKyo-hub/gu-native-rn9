@@ -254,9 +254,17 @@ static void fingerprint_utf8(const char *utf8, char *out, size_t size) {
 }
 
 // ---- khorne-ports
+// (1.2) A test's home (MHGU_HOME) never sees the player's khorne-ports: two PC test runs of 1.2 found
+// %APPDATA%\khorne-ports.txt, their scripted keys took the start's card, and the player's synced save was used. In a
+// test's home the registry is the home's own khorne-ports.txt and no sync app's folder is offered, unless the test
+// names them (KHORNE_PORTS_REGISTRY, KHORNE_PORTS_CLOUDS)
 static bool kp_registry(char *out, size_t size) {
     if (u_env("KHORNE_PORTS_REGISTRY", out, size)) return true;
     char base[PATHMAX];
+    if (u_env("MHGU_HOME", base, sizeof base)) {
+        u_join(out, size, base, "khorne-ports.txt");
+        return true;
+    }
 #ifdef _WIN32
     if (!u_env("APPDATA", base, sizeof base)) return false;
 #else
@@ -295,6 +303,7 @@ static int clouds(Place *out, int max) {
         }
         return n;
     }
+    if (u_env("MHGU_HOME", t, sizeof t)) return 0;  // (a test's home: no sync app's folder, kp_registry)
 #ifdef _WIN32
     DWORD drives = GetLogicalDrives();
     for (int d = 2; d < 26; d++) {
