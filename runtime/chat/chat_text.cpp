@@ -142,8 +142,8 @@ std::string ago(int64_t at) {
 }
 
 // (1.2) Text for a font with no Japanese (the MHGU, MH4U and MH3U apps' own: Port::shown): hiragana and katakana
-// (halfwidth too) as romaji, the fullwidth Latin letters and digits as ASCII, the rest kept (the crossplay link's
-// xpl_gu_fold_utf8 does the same for the MHGU game's names)
+// (halfwidth too) as romaji, the fullwidth Latin letters and digits and the CJK punctuation as ASCII, the rest kept
+// (the crossplay link's xpl_gu_fold_utf8 does the same for the MHGU game's names, whose font has that punctuation)
 namespace {
 static const char *const KANA_ROMAJI[86] = {
     "a", "a", "i", "i", "u", "u", "e", "e", "o", "o", "ka", "ga",
@@ -210,6 +210,17 @@ std::string fold_kana(const std::string &text) {
         const int k = h >= 0x3041 && h <= 0x3096 ? (int)(h - 0x3041) : -1;
         const char *r = c >= 0x30f7 && c <= 0x30fa ? vkana[c - 0x30f7] : k >= 0 ? KANA_ROMAJI[k] : NULL;
         if (!r) {
+            switch (c) {  // (the CJK punctuation: the apps' own fonts have none of it either)
+            case 0x3000: c = ' '; break;
+            case 0x3001: case 0xff64: c = ','; break;
+            case 0x3002: case 0x30fb: case 0xff61: case 0xff65: c = '.'; break;
+            case 0x300c: case 0x300d: case 0x300e: case 0x300f: case 0xff62: case 0xff63: c = '"'; break;
+            case 0x3010: c = '['; break;
+            case 0x3011: c = ']'; break;
+            case 0x301c: c = '~'; break;
+            case 0x30fc: c = '-'; break;
+            default: break;
+            }
             if (c == 0x30fc && kana_at != NONE) c = '-';  // (a long vowel after romaji)
             else if (c >= 0xff01 && c <= 0xff5e) c -= 0xfee0;  // (fullwidth ASCII)
             else if (c == 0xff62 || c == 0xff63) c += 0x300c - 0xff62;  // (halfwidth corner brackets: the font's 「」)

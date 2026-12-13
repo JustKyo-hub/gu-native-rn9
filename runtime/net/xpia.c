@@ -14,6 +14,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifdef _WIN32
+#include <wchar.h>
+#endif
 
 #include "../config.h"
 #include "../hle.h"
@@ -189,8 +192,16 @@ static void u16_to_utf8(uint32_t a, int max, char *out, size_t cap) { xpl_utf16_
 // (tests, 1.2) MHGU_TEST_XPLAY_HUB=<UTF-8>: the hub's message as listed (the game's own left as it is): a hub's name in a
 // script the game can't type, for the crossplay's names
 static void test_hub_name(uint8_t *app) {
+#ifdef _WIN32  // (the environment's UTF-16: getenv's is the ANSI page's, where Japanese is '?')
+    const wchar_t *w = _wgetenv(L"MHGU_TEST_XPLAY_HUB");
+    char t[200];
+    if (!w || !*w) return;
+    xpl_utf16_to_utf8((const uint8_t *)w, (int)wcslen(w), t, sizeof t);
+#else
     const char *t = getenv("MHGU_TEST_XPLAY_HUB");
-    if (t && *t) xpl_utf8_to_utf16(t, app + 0x18, 0x24 / 2);
+    if (!t || !*t) return;
+#endif
+    xpl_utf8_to_utf16(t, app + 0x18, 0x24 / 2);
 }
 static void me_peer(uint32_t w, XplPeer *p, bool host) {
     memset(p, 0, sizeof *p);
