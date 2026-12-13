@@ -48,6 +48,13 @@ void touch_hud_step(void);
 // (1.0.2) the chat's button where the touch controls' editor has it: its centre (fractions of the screen) and radius (a
 // fraction of its height); false before the layout is read
 bool touch_chat_place(float *fx, float *fy, float *fr);
+// (1.2.1) The item wheel (runtime/item_wheel.cpp, item_wheel_panel.h State's at_x, at_y, size): the game's picture in a
+// display of w x h (area: x0, y0, width, height), and where the layout in use has it open (-1 its usual place) and its size
+void touch_item_wheel_spot(float w, float h, float area[4], float *x, float *y, float *k);
+// (the settings' rows, at once: the layout in use's and its profile's, as the editors') 0 its size, 0.50 .. 1.20; 1 and 2
+// where it opens across and down, 0 .. 1 (the usual place read as where it is now). false: an editor open
+float touch_item_wheel_get(int which);
+bool touch_item_wheel_set(int which, float v);
 void touch_editor_cancel(void);
 #ifndef __ANDROID__
 // The HUD editor (a desktop's, worked with the mouse): every part of the HUD (runtime/hud_parts.h) moved, sized and

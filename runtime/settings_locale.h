@@ -1468,6 +1468,15 @@ static inline const char *settings_text(int language, const char *english) {
         {"Item wheel", "Rueda de objetos"},  // (1.2: runtime/item_wheel.h)
         {"Use the item picked on the wheel", "Usar el objeto elegido en la rueda"},
         {"Item wheel: controller button", "Rueda de objetos: botón del mando"},
+        {"Wheel size", "Tamaño de la rueda"},  // (1.2.1: the item wheel's size and place, runtime/touch.cpp's editors too)
+        {"Wheel horizontal position", "Posición horizontal de la rueda"},
+        {"Wheel vertical position", "Posición vertical de la rueda"},
+        {"Item wheel: where it opens", "Rueda de objetos: dónde aparece"},
+        {"fits", "cabe"},
+        {"The item wheel: drag it where it should open, a pinch or - / + for its size  -  Reset puts it back in the middle",
+         "La rueda de objetos: arrástrala adonde quieras que se abra, pellizca o usa - / + para su tamaño  -  Restablecer la devuelve al centro"},
+        {"The item wheel: drag it where it should open, the mouse wheel or - / + for its size  -  Reset puts it back in the middle",
+         "La rueda de objetos: arrástrala adonde quieras que se abra, la rueda del ratón o - / + para su tamaño  -  Restablecer la devuelve al centro"},
         {"Auto-run button", "Botón de correr solo"},
         {"Hunter Art 1", "Arte de caza 1"},
         {"Hunter Art 2", "Arte de caza 2"},

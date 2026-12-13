@@ -32,6 +32,7 @@
 #include "overlay.h"
 #include "weapon_tree.h"
 #include "platform.h"
+#include "touch.h"  // (1.2.1: touch_item_wheel_spot)
 
 extern "C" const char *romfs_host_path(const char *rpath);  // (runtime/romfs.h, a C header)
 extern "C" uint32_t tegra_default_block_height_log2(uint32_t height_in_blocks);  // (runtime/nvn/tegra.h, a C header)
@@ -213,9 +214,18 @@ bool refresh() {  // (g_lock) the content from the bar's last snapshot; false: n
     return true;
 }
 
+// (1.2.1) On the game's picture, where the layout in use has it and at its size (touch.cpp: the editors' stand-in of it,
+// the settings' Wheel size)
+void spot(float w, float h) {
+    float area[4];
+    touch_item_wheel_spot(w, h, area, &g_state.at_x, &g_state.at_y, &g_state.size);
+    g_state.ax = area[0], g_state.ay = area[1], g_state.aw = area[2], g_state.ah = area[3];
+}
+
 void open_locked(int way, float x, float y) {
     itembar_watch();
     refresh();
+    spot(g_w, g_h);
     item_wheel::Place(g_state, g_w, g_h);
     item_wheel::Open(g_state, g_content, way, x * g_w, y * g_h);
     g_open = true, g_in = plat_now_ns(), g_out = 0, g_tap_on = false;
@@ -419,6 +429,7 @@ void item_wheel_draw(float w, float h) {
     const uint64_t now = plat_now_ns();
     std::lock_guard<std::mutex> l(g_lock);
     g_w = w, g_h = h;
+    spot(w, h);
     if (g_want_tables) load_tables(itembar_language());
     if (g_open) {
         itembar_watch();
