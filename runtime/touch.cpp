@@ -1651,6 +1651,17 @@ struct State {
     bool run_armed;          // the thumb landed, or came back inside the rim since the last lock ended (it may lock)
     bool run_over;           // the thumb on the lock circle, past the rim, a lock possible: lifted there it locks (lit)
     bool run_can;            // a lock could start now (StickRun, sheathed, no menu, the hunter played: the circle shows)
+    // (v12) A locked run a menu cut - one of the game's the player opened (START, a list...: within RESUME_INPUT of a press
+    // or a finger of theirs), or the port's settings: it goes on as the menu closes, the player's own close too, once the
+    // hunter is played again where the run was (in a quest or a town as it was, the weapon away, the stick untouched;
+    // RESUME_SETTLE of it, within RESUME_WAIT of the close). Never after a window the game opened by itself (the quest's
+    // end, a cutscene's), nor once a cutscene, a cart or a zone's loading took the hunter (resume_run_step). The MHXX, MH4U
+    // and MH3U ports' the same
+    bool resume_run;
+    bool resume_quest;       // the run was in a quest (a hunter of the quest's lately), not in a town
+    bool resume_port;        // cut by the port's settings (no press is asked of their close)
+    uint64_t resume_close_ns, resume_play_ns;  // the menu closed then (0: still open); the hunter played since then
+    uint64_t input_ns;       // the player's last press or finger, anywhere (a control, a controller, a key)
     bool rim;                // the thumb past the rim runs (RUN_ON, down to RUN_OFF)
     uint64_t run_x_until;    // an attack that draws the weapon (X) was pressed: no run's R until then (#151)
     uint64_t run_t0;         // when the run's R began (held since: a sprint going on, which X + A doesn't stop)
@@ -1823,6 +1834,9 @@ uint64_t min_press(void) {
 #define MIN_PRESS min_press()
 // (the aim's tap: let go within this, the game's own tap of R, under its 14 frames at 60 FPS with an update to spare)
 const uint64_t AIM_TAP = 180 * MS;
+// (v12) the locked run taken up after a menu (State.resume_run): a menu the player opened and closed (a press or a finger
+// within RESUME_INPUT before), the hunter played again RESUME_SETTLE in a row, within RESUME_WAIT of the close
+const uint64_t RESUME_INPUT = 1000 * MS, RESUME_SETTLE = 150 * MS, RESUME_WAIT = 2500 * MS;
 const uint64_t BAR_HOLD = 400 * MS;  // (a finger kept this long on the item bar, unmoved, holds it open: as the MH4U port)
 
 // The Run button at its default place in a layout of the corner style (saved before the button was there): inside the
@@ -1991,6 +2005,41 @@ void run_end(State &s, const char *why) {
     if (dbg < 0) dbg = getenv("MHGU_TOUCH_LOG") != nullptr;
     if (dbg) rt_logf("[touch] run let go (%s)\n", why);
 }
+// (v12) A locked run a menu cut (State.resume_run): once the menu is closed - by the player, a press or a finger within
+// RESUME_INPUT of it (the port's settings: any close) - and the hunter is played again (run_can) RESUME_SETTLE in a row,
+// the run is locked again, as it was; let go instead once a quest's hunter came or went (a quest's end, a cart home), the
+// weapon is out, the stick is touched (the player walks on their own), the controls are hidden or edited, or no play
+// came within RESUME_WAIT of the close (a cutscene, a zone's loading, another window of the game's). A new lock of the
+// player's takes its place. The MHXX, MH4U and MH3U ports' the same
+void resume_run_step(State &s, uint64_t now, bool stick_run, bool visible, bool menu_open, bool quest, bool dbg) {
+    if (!s.resume_run) return;
+    const char *drop = nullptr;
+    if (s.run_lock) drop = "a new lock";
+    else if (!stick_run || !visible || s.edit) drop = "the controls hidden, edited or StickRun off";
+    else if (s.drawn == 1) drop = "the weapon out";
+    else if (s.stick_on) drop = "the stick touched";
+    else if (menu_open) s.resume_close_ns = s.resume_play_ns = 0;  // (still open, or another one after it: waits on)
+    else if (!s.resume_close_ns) {
+        s.resume_close_ns = now;
+        if (!s.resume_port && now - s.input_ns >= RESUME_INPUT) drop = "the menu closed by the game";
+    } else if (!s.run_can) {
+        s.resume_play_ns = 0;
+        if (now - s.resume_close_ns > RESUME_WAIT) drop = "the hunter not played after the menu";
+    } else if (quest != s.resume_quest) {
+        drop = "a quest's hunter came or went";
+    } else if (!s.resume_play_ns) {
+        s.resume_play_ns = now;
+    } else if (now - s.resume_play_ns >= RESUME_SETTLE) {
+        s.resume_run = false;
+        s.run_lock = s.run_free = true;
+        if (dbg) rt_logf("[touch] run locked again after the menu (%.0f ms after it closed)\n", (now - s.resume_close_ns) / 1e6);
+        return;
+    }
+    if (drop) {
+        s.resume_run = false;
+        if (dbg) rt_logf("[touch] run: not taken up after the menu (%s)\n", drop);
+    }
+}
 // The thumb at (x, y) is on the lock circle, past the rim (a stick placed high has the circle clamped near it)
 bool on_lock_circle(const State &s, float x, float y) {
     float r = DEFS[C_STICK].r * s.layout.scale[C_STICK] * s.h;
@@ -2063,6 +2112,7 @@ void drop_fingers(State &s) {
     for (Pulse &p : s.pulse) p.until = 0;
     s.stick_on = false, s.held = s.pad_held = s.tapped = 0, s.stick_part = 0, s.pinch = false;
     run_end(s, "every finger let go of");
+    s.resume_run = false;  // (v12)
     unlatch(s, ~CtlBits(), "every finger let go of");
     s.bar_open = false;
 }
@@ -3264,6 +3314,7 @@ extern "C" bool touch_event(const SDL_Event *e) {
     if (pw <= 0 || ph <= 0) return true;
     s.w = (float)pw, s.h = (float)ph;
     float x = e->tfinger.x * s.w, y = e->tfinger.y * s.h;
+    if (e->type == SDL_EVENT_FINGER_DOWN) s.input_ns = now;  // (v12: the player's own, anywhere: resume_run)
     if (s.edit && !overlay_menu_open()) { edit_event(s, e, x, y); return true; }
 #ifndef __ANDROID__
     if (hud_own) { hud_finger(s, e, x, y); return true; }
@@ -3843,9 +3894,19 @@ extern "C" void touch_input(bool pad_connected, bool typing, uint64_t *buttons, 
     // and as the stick or the lock circle is touched again (touch_event)
     bool stick_run = config_live_touch_show(TB_STICK_RUN) != 0;
     s.run_can = stick_run && s.drawn != 1 && !s.menu && play && visible && !s.edit && !menu;
-    if (s.run_lock && !s.run_can)
+    if (*buttons | s.held | s.pad_held) s.input_ns = now;  // (v12: a press of the player's, a controller's or a key's too)
+    if (s.run_lock && !s.run_can) {
+        // (v12) cut by a menu the player opened (a press or a finger just before), or the port's settings: it goes on as
+        // the menu closes
+        bool port = menu && !s.menu;
+        if (stick_run && visible && !s.edit && (menu || s.menu) && s.drawn != 1 && (port || now - s.input_ns < RESUME_INPUT)) {
+            s.resume_run = true, s.resume_port = port, s.resume_quest = hunter_lately, s.resume_close_ns = s.resume_play_ns = 0;
+            if (dbg) rt_logf("[touch] run: cut by %s, it goes on as it closes\n", port ? "the settings menu" : "a menu the player opened");
+        }
         run_end(s, !stick_run ? "StickRun off" : menu ? "the settings menu" : !visible || s.edit ? "the controls hidden or edited"
                  : s.menu ? "a menu of the game's" : s.drawn == 1 ? "the weapon out" : "the hunter not played");
+    }
+    resume_run_step(s, now, stick_run, visible, menu || s.menu, hunter_lately, dbg != 0);
     bool ran = s.run;  // (the run's R in the last update that got to the end: below)
     s.run = false;
     // (while a menu is open the fingers are its mouse: nothing of theirs reaches the game or the menu's controller)
