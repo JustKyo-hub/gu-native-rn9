@@ -14,6 +14,14 @@
     <!-- leer los archivos del juego desde la carpeta que elija el jugador (rutas normales, como el resto del runtime):
          Android 11 en adelante pide el acceso a todos los archivos, Android 10 el de lectura -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- 1.2, khorne-ports: the start's card says which of the other ports' apps are installed (no permission) -->
+    <queries>
+        <package android:name="com.mhgu.recomp" />
+        <package android:name="com.mhxx.native" />
+        <package android:name="com.mh4u.native" />
+        <package android:name="com.mh3u.native" />
+        <package android:name="com.nfsc.native" />
+    </queries>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <!-- Android 9 y 10: los trucos, mods y DLC se copian a la carpeta del juego (ImportActivity) -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />

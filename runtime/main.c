@@ -279,6 +279,10 @@ int main(int argc, char **argv) {
         if (plat_user_dir(save, sizeof save - 8)) {
             strcat(save, "/save");
             g_save_dir = save;
+            // (1.2, tests: the game's own save folder somewhere else, with the save folder's rules as they are: MHGU_SAVE_DIR
+            // skips them)
+            const char *own = getenv("MHGU_TEST_SAVE_HOME");
+            if (own && *own) g_save_dir = own;
         } else {
             fprintf(stderr, "[main] no user data folder: saves go to save\\ beside the executable\n");
         }

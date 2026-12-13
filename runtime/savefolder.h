@@ -62,6 +62,11 @@ bool savefolder_set_pending(const char *folder, bool keep_folder);
 // goes to save_backups beside the game's own save folder. NULL: done (or nothing to do); else why not (nothing was
 // changed, and the change is dropped).
 const char *savefolder_apply_pending(void);
+// (1.2) A clean exit (ui.c leave, before exit(): Android's Quit didn't reach the atexit one): the in-use mark out, and on a
+// desktop the save as it is left
+void savefolder_leave(void);
+// (1.2, a desktop) The menu's Save folder: its questions on a thread of their own (runtime/savefolder_pc.inc)
+void savefolder_pc_menu(void);
 
 #ifdef __cplusplus
 }

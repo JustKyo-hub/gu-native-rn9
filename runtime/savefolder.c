@@ -29,7 +29,9 @@
 #define STATE_FILE   "save_folder_state.txt"
 #define MISSED_FILE  "save_folder_missed.txt"
 #define DEVICE_FILE  "device.txt"
+#define NOTICE_FILE  "start_notice.txt"  // (1.2: en=, es=: a short notice over the game's first seconds, once)
 #define MARKER       ".mhgu-in-use"
+#define MARK_FILE    "mhgu-in-use.txt"  // (1.2: the same mark, visible: Autosync's default leaves hidden files out)
 #define SAVE_SIZE    5159100
 #define MARK_AT      0x14
 #define REFRESH_S    300  // (the in-use mark: renewed every 5 minutes; the start gate counts 15 as nobody's)
@@ -47,8 +49,11 @@ static bool g_missed_told;
 // the notice that says so is due (savefolder_tick, the host thread; set from the file system's thread)
 static SDL_AtomicInt g_own;
 static char g_later[300];         // a notice for when the game shows (savefolder_tick)
+static char g_note_en[300], g_note_es[300];  // (1.2) the start gate's notice (start_notice.txt), in the language of then
 
-static bool es(void) { return config_language() == 1; }
+// (1.2) A desktop's start asks before ui_init loads the settings: their language read from the ini meanwhile
+static bool g_ini_es;
+static bool es(void) { return config_language() == 1 || g_ini_es; }
 
 // ------------------------------------------------------------------ small files
 static bool read_line_file(const char *path, char *out, size_t size) {
@@ -183,7 +188,7 @@ static bool copy_checked(const char *src, const char *dst) {
     if (fclose(out)) ok = false;
     struct stat a, b;
     if (ok && (stat(src, &a) != 0 || stat(tmp, &b) != 0 || a.st_size != b.st_size)) ok = false;
-    if (ok && a.st_size == SAVE_SIZE && !is_save(tmp)) ok = false;
+    if (ok && is_save(src) && !is_save(tmp)) ok = false;  // (1.2: the copy keeps the save's mark when its source has it; system_backup has another)
     if (ok) {
 #ifdef _WIN32
         ok = MoveFileExA(tmp, dst, MOVEFILE_REPLACE_EXISTING) != 0;
@@ -193,6 +198,40 @@ static bool copy_checked(const char *src, const char *dst) {
     }
     if (!ok) remove(tmp);
     return ok;
+}
+
+// (1.2) The save's files in `to` are those of `from`, the same bytes (copy_save just made them)
+static uint32_t crc_of(const char *path) {
+    static uint32_t table[256];
+    if (!table[1])
+        for (uint32_t n = 0; n < 256; n++) {
+            uint32_t c = n;
+            for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            table[n] = c;
+        }
+    uint32_t c = 0xFFFFFFFFu;
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    static unsigned char buf[1 << 16];
+    for (size_t n; (n = fread(buf, 1, sizeof buf, f)) > 0;)
+        for (size_t i = 0; i < n; i++) c = table[(c ^ buf[i]) & 0xFF] ^ (c >> 8);
+    fclose(f);
+    return c ^ 0xFFFFFFFFu;
+}
+static bool verify_save(const char *from, const char *to) {
+    static const char *const files[] = {"system", "system_backup"};
+    for (int i = 0; i < 2; i++) {
+        char a[1200], b[1200];
+        join(a, sizeof a, from, files[i]);
+        if (access(a, F_OK)) join(a, sizeof a, from, "system");  // (copy_save's: system takes a missing backup's place)
+        join(b, sizeof b, to, files[i]);
+        struct stat sa, sb;
+        if (stat(a, &sa) != 0 || stat(b, &sb) != 0 || sa.st_size != sb.st_size || crc_of(a) != crc_of(b)) {
+            LOG("[save folder] the copy of %s differs\n", files[i]);
+            return false;
+        }
+    }
+    return true;
 }
 
 static bool copy_save(const char *from, const char *to) {
@@ -274,8 +313,13 @@ const char *savefolder_apply_pending(void) {
             int there = savefolder_describe(to, NULL, 0, NULL), here = savefolder_describe(from, NULL, 0, NULL);
             bool ok = true;
             if (!keep_folder || !there) {
-                if (there) ok = backup(to, "folder");
-                if (ok && here) ok = copy_save(from, to);
+                // (1.2: also files there that aren't a whole save - a sync app's half-brought one -: never written over unkept)
+                char t1[1200], t2[1200];
+                join(t1, sizeof t1, to, "system");
+                join(t2, sizeof t2, to, "system_backup");
+                if (there || !access(t1, F_OK) || !access(t2, F_OK)) ok = backup(to, "folder");
+                // (1.2: copied, checked byte for byte, and a copy of it kept too; only then the folder is used)
+                if (ok && here) ok = copy_save(from, to) && verify_save(from, to) && backup(from, "moved");
             } else if (here) {
                 ok = backup(from, "device");
             }
@@ -305,6 +349,8 @@ const char *savefolder_apply_pending(void) {
     LOG("[save folder] not changed: %s\n", why);
     return why;
 }
+
+#include "savefolder_pc.inc"  // (1.2: a desktop's Save folder and its start, khorne-ports)
 
 // ------------------------------------------------------------------ this device and its mark
 static void device(void) {
@@ -339,20 +385,43 @@ static void device(void) {
 static void mark(void) {
     if (!g_chosen[0] || !is_dir(g_chosen)) return;
     char path[1200], text[300];
-    join(path, sizeof path, g_chosen, MARKER);
     snprintf(text, sizeof text, "id=%s\nname=%s\ntime=%lld\n", g_dev_id, g_dev_name, (long long)time(NULL));
-    FILE *f = fopen(path, "wb");  // (in place: a sync app sees one file change, not a rename)
-    if (!f) return;
-    fputs(text, f);
-    fclose(f);
-    g_marked = true;
+    static const char *const names[] = {MARK_FILE, MARKER};  // (1.2: the visible one and 1.1's)
+    for (int i = 0; i < 2; i++) {
+        join(path, sizeof path, g_chosen, names[i]);
+        FILE *f = fopen(path, "wb");  // (in place: a sync app sees one file change, not a rename)
+        if (!f) continue;
+        fputs(text, f);
+        fclose(f);
+        g_marked = true;
+    }
+}
+
+// (1.2) Android: the app takes the mark out while the game is in the background (SaveFolder.away: a phone closed from
+// there leaves none) and puts it back when it returns (SaveFolder.back); renewed only while it is there. A desktop: always
+static bool mark_there(void) {
+#ifdef __ANDROID__
+    char path[1200], id[40] = "";
+    join(path, sizeof path, g_chosen, MARK_FILE);
+    if (read_key(path, "id", id, sizeof id) && !strcmp(id, g_dev_id)) return true;
+    join(path, sizeof path, g_chosen, MARKER);
+    return read_key(path, "id", id, sizeof id) && !strcmp(id, g_dev_id);
+#else
+    return true;
+#endif
 }
 
 static void unmark(void) {  // (atexit: a clean exit; a killed app's mark goes stale in 15 minutes)
     if (!g_marked || !g_chosen[0]) return;
-    char path[1200], id[40] = "";
-    join(path, sizeof path, g_chosen, MARKER);
-    if (read_key(path, "id", id, sizeof id) && !strcmp(id, g_dev_id)) remove(path);
+#ifndef __ANDROID__
+    remember();  // (1.2: the save as this PC leaves it; Android's app does its own, SaveFolder.remember)
+#endif
+    static const char *const names[] = {MARK_FILE, MARKER};
+    for (int i = 0; i < 2; i++) {
+        char path[1200], id[40] = "";
+        join(path, sizeof path, g_chosen, names[i]);
+        if (read_key(path, "id", id, sizeof id) && !strcmp(id, g_dev_id)) remove(path);
+    }
 }
 
 void savefolder_init(void) {
@@ -361,16 +430,52 @@ void savefolder_init(void) {
         snprintf(g_later, sizeof g_later, es() ? "No se cambió la carpeta de partidas: %s. Tu partida sigue donde estaba."
                                                : "The save folder wasn't changed: %s. Your save is where it was.", failed);
     }
+    // (1.2) a notice the start gate left for the game's first seconds (SaveFolder.inGame, or the PC's start: the save came
+    // from another device)
+    // (both languages kept: the settings' language may not be known yet here)
+    if (read_key(NOTICE_FILE, "en", g_note_en, sizeof g_note_en)) read_key(NOTICE_FILE, "es", g_note_es, sizeof g_note_es);
+    remove(NOTICE_FILE);
     if (getenv("MHGU_SAVE_DIR") && *getenv("MHGU_SAVE_DIR")) return;  // (tests: their folder, whatever is chosen)
+#ifndef __ANDROID__
+    // (1.2) the settings' language for the questions below (config_load comes later, in ui_init)
+    FILE *ini = fopen("mhgurecomp.ini", "rb");
+    for (char l[256]; ini && fgets(l, sizeof l, ini);) {
+        if (strncmp(l, "Language", 8)) continue;
+        const char *v = strchr(l, '=');
+        for (v = v ? v + 1 : l; *v == ' '; v++) {}
+        g_ini_es = !SDL_strncasecmp(v, "Spanish", 7) || !SDL_strncasecmp(v, "es", 2);
+    }
+    if (ini) fclose(ini);
+    // (1.2) khorne-ports made by another port: the start's card (Yes: the change applied now, the game isn't running)
+    g_chosen_utf8[0] = 0;
+    read_line_file(CHOSEN_FILE, g_chosen_utf8, sizeof g_chosen_utf8);
+    if (!kp_legacy()) kp_offer();
+    if (!access(PENDING_FILE, F_OK) && (failed = savefolder_apply_pending()) != NULL)
+        snprintf(g_later, sizeof g_later, es() ? "No se cambió la carpeta de partidas: %s. Tu partida sigue donde estaba."
+                                               : "The save folder wasn't changed: %s. Your save is where it was.", failed);
+    g_chosen_utf8[0] = 0;
+#endif
     if (!read_line_file(CHOSEN_FILE, g_chosen_utf8, sizeof g_chosen_utf8)) return;
     native_path(g_chosen_utf8, g_chosen, sizeof g_chosen);
     device();
     LOG("[save folder] %s%s\n", g_chosen_utf8, is_dir(g_chosen) ? "" : " (not there now)");
+#ifndef __ANDROID__
+    if (!start_gate()) {  // (1.2: another device's mark asked about, the sync app's copies, the save from another device)
+        LOG("[save folder] the save is open on another device: the player left\n");
+        exit(0);
+    }
+#endif
     mark();
+#ifndef __ANDROID__
+    remember();
+    g_ini_es = false;  // (from here on, the settings' own)
+#endif
     atexit(unmark);
 }
 
 const char *savefolder_chosen(void) { return g_chosen_utf8; }
+
+void savefolder_leave(void) { unmark(); }  // (1.2: every clean exit, before exit(): its atexit may never come to it)
 
 bool savefolder_root(const char *sub, char *out, size_t size) {
     bool missed = false;
@@ -409,7 +514,10 @@ void savefolder_tick(void) {
     uint64_t now = SDL_GetTicks();
     if (now < next) return;
     next = now + 1000;
-    if (g_later[0] && now > 20000) {  // (after the start's first seconds: a notice lasts 7 s, the boot takes longer)
+    if (g_note_en[0] && now > 20000) {  // (1.2: the save came from another device)
+        overlay_notice(es() ? "Carpeta de partidas" : "Save folder", es() && g_note_es[0] ? g_note_es : g_note_en);
+        g_note_en[0] = 0;
+    } else if (g_later[0] && now > 20000) {  // (after the start's first seconds: a notice lasts 7 s, the boot takes longer)
         overlay_notice(es() ? "Carpeta de partidas" : "Save folder", g_later);
         g_later[0] = 0;
     }
@@ -424,7 +532,10 @@ void savefolder_tick(void) {
     static time_t last;
     time_t t = time(NULL);
     if (g_chosen[0] && t - last >= REFRESH_S) {
-        if (last && !SDL_GetAtomicInt(&g_own)) mark();  // (the folder no longer used: its mark goes stale)
+        if (last && !SDL_GetAtomicInt(&g_own) && mark_there()) mark();  // (the folder no longer used: its mark goes stale)
+#ifndef __ANDROID__
+        if (last && !SDL_GetAtomicInt(&g_own)) remember();  // (1.2: the save as this PC has it now)
+#endif
         last = t;
     }
 }

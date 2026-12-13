@@ -922,11 +922,21 @@ void save_panel(const EditPanel &ep) {
 // the layout in use, with the profile it is ("profile <n>"); the editor's Save writes both. A touch_layout.txt from before
 // the profiles (no profile line) is copied into profile 1 as it is, byte for byte, the first time
 const char *const PROFILES_FOLDER = "layout profiles";
+// (1.2) khorne-ports: a folder every device of the player syncs, but each device's screen is its own (a 4:3 handheld, a
+// 20:9 phone, a PC): with the save folder in it, the profiles stay in the app's folder, each device's. Those that were
+// in the shared folder (1.1 kept them there) are copied here once, none lost: one here already and different first goes
+// to "before khorne-ports" (profiles_from_shared). The shared folder's stay as they are, for the devices still on 1.1.
+bool in_khorne_ports(std::string p);
+void profiles_from_shared(const std::string &from, const std::string &to);
 // The profiles' folder, in the runtime's spelling; chosen: it is the save folder's (false: the app's)
 std::string profiles_dir(bool *chosen = nullptr) {
     const char *c = savefolder_chosen();
     char native[1024];
     bool in_save = c && *c && plat_path_from_utf8(c, native, sizeof native);
+    if (in_save && in_khorne_ports(c)) {  // (1.2: each device's own, above)
+        profiles_from_shared(std::string(native) + "/" + PROFILES_FOLDER, PROFILES_FOLDER);
+        in_save = false;
+    }
     if (chosen) *chosen = in_save;
     return in_save ? std::string(native) + "/" + PROFILES_FOLDER : std::string(PROFILES_FOLDER);
 }
@@ -962,6 +972,48 @@ bool write_text(const std::string &path, const std::string &text) {
 bool copy_file(const std::string &from, const std::string &to) {
     std::string t;
     return read_text(from.c_str(), &t) && write_text(to, t);
+}
+// (1.2) the save folder is in khorne-ports (a test's khorne-ports-test too)
+bool in_khorne_ports(std::string p) {
+    for (char &ch : p) if (ch == '\\') ch = '/';
+    p = "/" + p + "/";
+    return p.find("/khorne-ports/") != std::string::npos || p.find("/khorne-ports-test/") != std::string::npos;
+}
+bool make_folders(const std::string &p) {
+    for (size_t at = p.find('/', 1); at != std::string::npos; at = p.find('/', at + 1)) make_folder(p.substr(0, at));
+    return make_folder(p);
+}
+// Every file of `from` (recursively) into `to`: one missing there copied; one there already and different moved first
+// to the same place in `aside`
+void copy_in(const std::string &from, const std::string &to, const std::string &aside, int *n) {
+    DIR *d = opendir(from.c_str());
+    if (!d) return;
+    make_folders(to);
+    while (dirent *e = readdir(d)) {
+        const std::string name = e->d_name;
+        if (name == "." || name == "..") continue;
+        const std::string a = from + "/" + name, b = to + "/" + name;
+        if (is_folder(a)) { copy_in(a, b, aside + "/" + name, n); continue; }
+        std::string x, y;
+        if (!read_text(a.c_str(), &x)) continue;
+        if (is_file(b)) {
+            if (read_text(b.c_str(), &y) && x == y) continue;
+            make_folders(aside);
+            rename(b.c_str(), (aside + "/" + name).c_str());
+        }
+        if (write_text(b, x)) (*n)++;
+    }
+    closedir(d);
+}
+void profiles_from_shared(const std::string &from, const std::string &to) {
+    static bool done;
+    if (done) return;
+    done = true;
+    if (!is_folder(from) || is_file(to + "/.from khorne-ports")) return;
+    int n = 0;
+    copy_in(from, to, to + "/before khorne-ports", &n);
+    write_text(to + "/.from khorne-ports", from + "\n");
+    rt_logf("[touch] profiles: khorne-ports keeps them on each device: %d files copied here from %s\n", n, from.c_str());
 }
 // What a profile holds: nothing (false), else its kind
 bool profile_info(int n, int *kind) {
