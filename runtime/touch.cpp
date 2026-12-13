@@ -2059,8 +2059,9 @@ void resume_run_step(State &s, uint64_t now, bool stick_run, bool visible, bool 
     if (s.run_lock) drop = "a new lock";
     else if (!stick_run || !visible || s.edit) drop = "the controls hidden, edited or StickRun off";
     else if (s.drawn == 1) drop = "the weapon out";
+    else if (menu_open) s.resume_close_ns = s.resume_play_ns = 0;  // (still open, or another one after it: waits on; the
+                                                                   // stick moves its cursor meanwhile, no walk)
     else if (s.stick_on) drop = "the stick touched";
-    else if (menu_open) s.resume_close_ns = s.resume_play_ns = 0;  // (still open, or another one after it: waits on)
     else if (!s.resume_close_ns) {
         s.resume_close_ns = now;
         if (!s.resume_port && now - s.input_ns >= RESUME_INPUT) drop = "the menu closed by the game";
