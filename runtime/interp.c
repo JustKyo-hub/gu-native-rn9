@@ -1438,40 +1438,81 @@ uint32_t interp_exec(Cpu *c, uint32_t pc, uint32_t w, int *link) {
 }
 
 // ================================================================ running interpreted functions
-#define MAX_RANGES 512
+// (1.2) The ranges in address order and apart (one touching or overlapping a new one is merged with it: ranges only ever
+// grow), so the range of an address is a binary search with thousands of them (a large code mod's functions, each one
+// its own: dispatch_interpret; 512 at most before, walked one by one). Changed under range_lock, a count around each
+// change (odd while it changes); read without the lock, again when the count says it changed meanwhile. The interpreter
+// keeps the range it is in (interp_run_inner), so it asks only when its code leaves it.
+#define MAX_RANGES 9216  // (dispatch.c's MAX_INTERP_FNS, one each, and 1024 for the mods' new code and the plugins)
 static struct { uint32_t lo, hi; } ranges[MAX_RANGES];
 static volatile int nranges;
+static uint32_t range_seq;
 static pthread_mutex_t range_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static inline void range_set(int i, uint32_t lo, uint32_t hi) {
+    __atomic_store_n(&ranges[i].lo, lo, __ATOMIC_RELAXED);
+    __atomic_store_n(&ranges[i].hi, hi, __ATOMIC_RELAXED);
+}
 
 void interp_add_range(uint32_t lo, uint32_t hi) {
     pthread_mutex_lock(&range_lock);
-    for (int i = 0; i < nranges; i++) {  // (one touching or overlapping it grows: ranges only ever grow)
-        if (lo <= ranges[i].hi && hi >= ranges[i].lo) {
-            if (lo < ranges[i].lo) __atomic_store_n(&ranges[i].lo, lo, __ATOMIC_RELEASE);
-            if (hi > ranges[i].hi) __atomic_store_n(&ranges[i].hi, hi, __ATOMIC_RELEASE);
-            pthread_mutex_unlock(&range_lock);
-            return;
-        }
+    const int n = nranges;
+    int a = 0, b = n;  // a: the first range that ends at lo or after (their ends are in order too)
+    while (a < b) {
+        const int m = (a + b) / 2;
+        if (ranges[m].hi < lo) a = m + 1;
+        else b = m;
     }
-    if (nranges == MAX_RANGES) FATAL("interp: too many code ranges\n");
-    ranges[nranges].lo = lo;
-    ranges[nranges].hi = hi;
-    __atomic_store_n(&nranges, nranges + 1, __ATOMIC_RELEASE);
+    b = a;  // [a, b): the ranges touching or overlapping [lo, hi]
+    while (b < n && ranges[b].lo <= hi) b++;
+    if (a == b && n == MAX_RANGES) FATAL("interp: too many code ranges (%d)\n", MAX_RANGES);
+    if (a < b && ranges[a].lo <= lo && ranges[b - 1].hi >= hi && b == a + 1) {  // (inside one already)
+        pthread_mutex_unlock(&range_lock);
+        return;
+    }
+    __atomic_store_n(&range_seq, range_seq + 1, __ATOMIC_RELAXED);  // (odd: changing)
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    if (a == b) {  // a new one at a
+        for (int i = n; i > a; i--) range_set(i, ranges[i - 1].lo, ranges[i - 1].hi);
+        range_set(a, lo, hi);
+        __atomic_store_n(&nranges, n + 1, __ATOMIC_RELAXED);
+    } else {  // [a, b) and it, one
+        range_set(a, lo < ranges[a].lo ? lo : ranges[a].lo, hi > ranges[b - 1].hi ? hi : ranges[b - 1].hi);
+        const int gone = b - a - 1;
+        for (int i = a + 1; i + gone < n; i++) range_set(i, ranges[i + gone].lo, ranges[i + gone].hi);
+        __atomic_store_n(&nranges, n - gone, __ATOMIC_RELAXED);
+    }
+    __atomic_store_n(&range_seq, range_seq + 1, __ATOMIC_RELEASE);  // (even: done)
     pthread_mutex_unlock(&range_lock);
 }
 
-// Asked after every interpreted instruction: the range of the last hit first (the next instruction is nearly always
-// in the same function). With a code mod's patched functions there are a couple of hundred ranges to scan otherwise.
-static volatile int owns_last;
-int interp_owns(uint32_t pc) {
-    int n = __atomic_load_n(&nranges, __ATOMIC_ACQUIRE), last = owns_last;
-    if (last < n && pc >= ranges[last].lo && pc < ranges[last].hi) return 1;
-    for (int i = 0; i < n; i++)
-        if (pc >= ranges[i].lo && pc < ranges[i].hi) {
-            owns_last = i;
-            return 1;
+int interp_ranges_left(void) { return MAX_RANGES - __atomic_load_n(&nranges, __ATOMIC_ACQUIRE); }
+
+int interp_owns_range(uint32_t pc, uint32_t *lo, uint32_t *hi) {
+    for (;;) {
+        const uint32_t seq = __atomic_load_n(&range_seq, __ATOMIC_ACQUIRE);
+        if (seq & 1) continue;  // (a change going on: a few stores)
+        int n = __atomic_load_n(&nranges, __ATOMIC_RELAXED);
+        n = n < 0 ? 0 : n > MAX_RANGES ? MAX_RANGES : n;
+        int a = 0, b = n;  // a: the first range that starts after pc
+        while (a < b) {
+            const int m = (a + b) / 2;
+            if (__atomic_load_n(&ranges[m].lo, __ATOMIC_RELAXED) <= pc) a = m + 1;
+            else b = m;
         }
-    return 0;
+        uint32_t l = 0, h = 0;
+        if (a > 0) l = __atomic_load_n(&ranges[a - 1].lo, __ATOMIC_RELAXED), h = __atomic_load_n(&ranges[a - 1].hi, __ATOMIC_RELAXED);
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        if (__atomic_load_n(&range_seq, __ATOMIC_RELAXED) != seq) continue;
+        if (a == 0 || pc < l || pc >= h) return 0;
+        *lo = l, *hi = h;
+        return 1;
+    }
+}
+
+int interp_owns(uint32_t pc) {
+    uint32_t lo, hi;
+    return interp_owns_range(pc, &lo, &hi);
 }
 
 // The instruction at pc. The first two words of a hooked game function may be a Forge hook's jump to its detour
@@ -1575,6 +1616,9 @@ static void interp_run_inner(Cpu *c) {
     g_ip_cpu = c;
     uint32_t ret = c->r[14], pc = c->pc, sp = c->r[13];
     uint64_t n = 0;  // (MHGU_INTERP_STATS: added to t_insns when the run ends)
+    // (1.2) the code range this run is in (interp_owns_range): asked after every instruction, so only when its code
+    // leaves it does the run look again (ranges only ever grow: it stays the interpreter's)
+    uint32_t own_lo = 0, own_hi = 0;
     for (;;) {
         int link;
         g_ip_pc = g_ip_last = pc;
@@ -1587,7 +1631,7 @@ static void interp_run_inner(Cpu *c) {
             LOG("[watch] %08x: %08x -> %08x by %08x (r0 %08x lr %08x)\n", wa, before, LD32(wa), pc, c->r[0], c->r[14]);
         }
         if (next == ret && !link && c->r[13] >= sp) break;
-        if (interp_owns(next)) {
+        if ((next >= own_lo && next < own_hi) || interp_owns_range(next, &own_lo, &own_hi)) {
             pc = next;
             continue;
         }
@@ -1608,7 +1652,7 @@ static void interp_run_inner(Cpu *c) {
         c->pc = next;
         g_ip_pc = 0;
         rt_dispatch(c);
-        if (lr == ret || !interp_owns(lr)) break;
+        if (lr == ret || !((lr >= own_lo && lr < own_hi) || interp_owns_range(lr, &own_lo, &own_hi))) break;
         pc = lr;
     }
     if (stats_on > 0) t_insns += n;

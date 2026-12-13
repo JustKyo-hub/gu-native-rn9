@@ -160,7 +160,7 @@ static int retarget(uint32_t a, uint32_t *w) {
 // and every function they touch runs in the interpreter from now on (dispatch_interpret, as a cheat's changes do),
 // which reads them there.
 void mods_patch_code(void) {
-    int words = 0, fns = 0, moved = 0, failed = 0;
+    int words = 0, fns = 0, moved = 0, failed = 0, refused = 0;
     for (int i = 0; i < npending; i++) {
         Pending *p = &pending[i];
         const Module *m = p->m;
@@ -185,7 +185,7 @@ void mods_patch_code(void) {
             if (!entry || entry == last) continue;
             last = entry;
             int r = dispatch_interpret(entry, next ? next : m->base + m->text_off + m->text_size);
-            fns += r > 0;
+            fns += r > 0, refused += r < 0;
             if (r < 0) LOG("[mods] %s: %s: the function at %s+%x can't run in the interpreter: the patch at %s+%x has no effect\n",
                            p->mod, p->file, m->name, entry - m->base, m->name, a - m->base);
         }
@@ -195,8 +195,11 @@ void mods_patch_code(void) {
         LOG("[mods] %s: %s: %d word(s) of code patched, %d function(s) run in the interpreter now", p->mod, p->file,
             words, fns);
         if (moved || failed) LOG(", %d jump(s) / offset(s) into a moved subsdk retargeted%s", moved, failed ? " (some failed)" : "");
+        if (refused)  // (1.2: the interpreter full, said once by dispatch.c's interp_full)
+            LOG(", %d function(s) refused: the interpreter is full (%d run in it), their patches have no effect", refused,
+                dispatch_interpreted_count());
         LOG("\n");
-        words = fns = moved = failed = 0;
+        words = fns = moved = failed = refused = 0;
     }
     free(pending);
     pending = NULL, npending = pending_cap = 0;

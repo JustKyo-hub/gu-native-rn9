@@ -14,6 +14,10 @@ uint32_t interp_exec(Cpu *c, uint32_t pc, uint32_t w, int *link);
 void interp_run(Cpu *c);
 void interp_add_range(uint32_t lo, uint32_t hi);  // (one touching or overlapping a registered range extends it)
 int interp_owns(uint32_t pc);
+// (1.2) The registered range pc is in, as [*lo, *hi) (1), or 0 (*lo, *hi untouched): ranges only ever grow, so a caller
+// may keep it and ask again only outside it. How many more ranges there is room for (dispatch_interpret: before it adds)
+int interp_owns_range(uint32_t pc, uint32_t *lo, uint32_t *hi);
+int interp_ranges_left(void);
 
 // Bad guest accesses by interpreted code (Forge plugins). The interpreter notes the instruction it runs (0 outside
 // it); a load / store whose address is in the null page, or looks like a float bit pattern and is unmapped, is
