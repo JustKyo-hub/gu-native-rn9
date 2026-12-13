@@ -30,7 +30,10 @@
 #include <SDL3/SDL.h>
 #ifdef __ANDROID__
 #include <jni.h>  // (keyboard_top: the phone's keyboard's height, GameActivity.imeInsets)
+#else
+#include "pc_update.h"  // (1.2: the in-app update, settings_pc_update.inc)
 #endif
+#include <sstream>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -66,7 +69,8 @@ enum class View { Main, Page, Keyboard, CloseChanges, Exit, Restart, Reset, Move
                   ColourPreset,  // (a colour preset's page: Graphics & Audio > Colour > Preset n, 1.0.2)
                   Chat, Friends, ChatOn,  // (the chat's pages and its question: settings_chat.inc)
                   Verify,  // (Verify game files: runtime/verify.c)
-                  BuildCode };  // (a desktop's Build the game code: the game closes into its builder, runtime/pc_builder.c)
+                  BuildCode,  // (a desktop's Build the game code: the game closes into its builder, runtime/pc_builder.c)
+                  Update };  // (1.2, a desktop: System > Check now, the in-app update: settings_pc_update.inc)
 enum class Command { None, Save };
 struct Row {
     std::string id, title, value;
@@ -4287,10 +4291,27 @@ void reset_system_50() {
     s.draft.pause_menu = f.pause_menu;
 }
 MENU_ENTRY("system", 50, rows_system_50, reset_system_50);
+#ifndef __ANDROID__
+#include "settings_pc_update.inc"  // (1.2: a desktop's in-app update, View::Update)
+#endif
+const char *check_now_help() {
+    return cs("Asks GitHub now for the latest version. With a new one: its size and what changed, and Update downloads it from this project's page, checks that it is the official one and installs it; your save, your settings and your game code stay. Only in the official app.",
+              "Le pregunta ahora a GitHub cuál es la última versión. Si hay una nueva: su tamaño y qué cambia, y Actualizar la descarga de la página de este proyecto, comprueba que sea la oficial y la instala; tu partida, tus ajustes y tu código del juego se quedan. Solo en la app oficial.");
+}
 void rows_system_70(std::vector<Row> &r) {
-#ifdef __ANDROID__  // (the app's start asks GitHub, android/.../Notices.java; a PC has no such check yet)
+    // (the start asks GitHub: android/.../Notices.java, a desktop's runtime/pc_updates.cpp; 1.2: the official app updates
+    // itself, Check now: Android's signed by khorne-hub (GameActivity sets MH_UPDATER), a desktop's our release build)
     add_bool(r, "updates", "Check for updates", &s.draft.updates, ini("Updates"));
+#ifdef __ANDROID__
+    if (getenv("MH_UPDATER")) {
+        action(r, "updates.now", cs("Check now", "Buscar ahora"), []() { ui_request_activity("showUpdater"); });
+        r.back().help = check_now_help();
+    }
 #else  // (a phone: not worth a row)
+    if (pc_update_on()) {
+        action(r, "updates.now", cs("Check now", "Buscar ahora"), []() { update_open(); });
+        r.back().value = update_value(), r.back().help = check_now_help();
+    }
     add_bool(r, "confirm.exit", "Confirm exit", &s.draft.confirm_exit, ini("ConfirmExit"));
 #endif
 }
@@ -5137,6 +5158,9 @@ std::vector<Row> rows_for_view(bool *open) {
     if (s.view == View::PadList) { pad_list_rows(r); return r; }
     if (s.view == View::PadMap) { pad_map_rows(r); return r; }
     if (s.view == View::Verify) { verify_rows(r); return r; }
+#ifndef __ANDROID__
+    if (s.view == View::Update) { update_rows(r); return r; }  // (1.2: settings_pc_update.inc)
+#endif
     if (chat_typing_lines()) {  // (the chat window's: Send, the keys, and the chat's lines - settings_chat.inc)
         chat_typing_rows(r);
         return r;
@@ -5420,8 +5444,8 @@ const PhoneHelp PHONE_HELP[] = {
      "Copia el contenido descargable gratuito (misiones de evento, packs de objetos, Palicoes) a una partida que todavía no lo recibió."},
     {"FrameGen", "Doubles the frames you see: a picture made between each two of the game's, so 30 FPS look like 60. It works only when the FPS limit is half the screen's refresh rate or less (30 FPS on a 60 Hz screen) and not in the game's menus. It adds a little input delay (about one refresh of the screen), fast movement can show artifacts (smears at the edges of what moves), and it costs GPU work: if the game falls below its FPS limit with it for a few seconds (a weak phone), it pauses itself. The HUD is never warped. Off by default.",
      "Duplica los cuadros que ves: una imagen hecha entre cada dos del juego, así 30 FPS se ven como 60. Funciona solo cuando el límite de FPS es la mitad de la frecuencia de la pantalla o menos (30 FPS en una pantalla de 60 Hz) y fuera de los menús del juego. Agrega un poco de retraso a los controles (más o menos un refresco de la pantalla), en los movimientos rápidos pueden verse defectos (manchas en los bordes de lo que se mueve) y le cuesta trabajo a la GPU: si con ella el juego baja de su límite de FPS unos segundos (un teléfono débil), se pausa sola. El HUD nunca se deforma. Apagado por defecto."},
-    {"Updates", "At most once a day the app asks GitHub for the latest version (nothing else is sent) and tells you at the next start when there is a new one. It never downloads or installs anything by itself.",
-     "Como mucho una vez al día la app le pregunta a GitHub cuál es la última versión (no se envía nada más) y te avisa al abrir el juego cuando hay una nueva. Nunca descarga ni instala nada por su cuenta."},
+    {"Updates", "At most once a day the app asks GitHub for the latest version (nothing else is sent) and tells you at the next start when there is a new one. It never downloads or installs anything without you.",
+     "Como mucho una vez al día la app le pregunta a GitHub cuál es la última versión (no se envía nada más) y te avisa al abrir el juego cuando hay una nueva. Nunca descarga ni instala nada sin ti."},
 };
 #endif
 std::string help_text(const Row &r) {
@@ -6455,6 +6479,7 @@ std::string view_title() {
                     : s.view == View::ImportSave ? "Import this save? The characters here are replaced by its own and the game restarts; the current save is kept in a copy."
                     : s.view == View::Licenses   ? "Licenses"
                     : s.view == View::Verify     ? "Verify game files"
+                    : s.view == View::Update     ? cs("Check for updates", "Buscar actualizaciones")
                     : s.view == View::OpenSite   ? "Open the project's page?"
                     : s.view == View::OpenDiscord ? "Open the community's Discord?"
                     : s.view == View::BuildCode  ? "Close the game and build the game code?"

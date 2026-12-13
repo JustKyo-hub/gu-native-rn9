@@ -8,7 +8,9 @@
 #ifndef __ANDROID__
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <atomic>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -18,6 +20,7 @@
 #include "backends/imgui_impl_sdlrenderer3.h"
 
 #include "gamefolder.h"
+#include "pc_updates.h"
 #include "pc_builder.h"
 #include "platform.h"
 #include "settings_locale.h"
@@ -729,5 +732,135 @@ extern "C" int launcher_choose_folder(const char *problem, const char *problem_f
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     return result;
+}
+
+// (1.2) A message in the folder screen's look, in a window of its own (runtime/pc_updates.h: the in-app update's card and
+// its download): the title in the band, the text (it scrolls when long), with `poll` a bar and its line under it while the
+// work goes on (then -2), and the buttons side by side at the bottom, the first the main one. The one chosen, -1 when the
+// window was closed (Esc too). MHGU_WINDOW_AT=x,y (tests): on the display at that point. shot (a test): saved, then -1.
+int launcher_message(const std::string &title, const std::string &text, const std::vector<std::string> &buttons,
+                     const std::function<bool(std::string *, float *)> *poll, const char *shot) {
+    float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
+    if (scale < 1.f) scale = 1.f;
+    SDL_Window *win = SDL_CreateWindow("MHGU", (int)(900 * scale), (int)(560 * scale), SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN);
+    if (!win) return -1;
+    if (const char *at = SDL_getenv("MHGU_WINDOW_AT"); at && *at) {
+        SDL_Point p{0, 0};
+        if (SDL_sscanf(at, "%d,%d", &p.x, &p.y) == 2)
+            if (SDL_DisplayID d = SDL_GetDisplayForPoint(&p); d != 0)
+                SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED_DISPLAY(d), SDL_WINDOWPOS_CENTERED_DISPLAY(d));
+    }
+    SDL_ShowWindow(win);
+    SDL_Renderer *ren = SDL_CreateRenderer(win, NULL);
+    if (!ren) {
+        SDL_DestroyWindow(win);
+        return -1;
+    }
+    SDL_SetRenderVSync(ren, 1);
+    ImGuiContext *previous = ImGui::GetCurrentContext();
+    ImGuiContext *ctx = ImGui::CreateContext();
+    ImGui::SetCurrentContext(ctx);
+    ImGuiIO &io = ImGui::GetIO();
+    io.IniFilename = NULL, io.LogFilename = NULL;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+    ImGuiStyle &st = ImGui::GetStyle();  // (the folder screen's look)
+    st.WindowRounding = 0, st.FrameRounding = 3, st.WindowBorderSize = 0, st.FramePadding = ImVec2(14, 8);
+    st.ChildRounding = 6, st.ChildBorderSize = 1;
+    st.Colors[ImGuiCol_Text] = ImGui::ColorConvertU32ToFloat4(TEXT);
+    st.Colors[ImGuiCol_WindowBg] = ImGui::ColorConvertU32ToFloat4(PANEL);
+    st.Colors[ImGuiCol_ChildBg] = ImGui::ColorConvertU32ToFloat4(PLATE);
+    st.Colors[ImGuiCol_Border] = ImGui::ColorConvertU32ToFloat4(GOLD);
+    st.Colors[ImGuiCol_NavCursor] = ImGui::ColorConvertU32ToFloat4(GOLD_BRIGHT);
+    st.ScaleAllSizes(scale);
+    st.FontScaleMain = 1.4f * scale;
+    ImGui_ImplSDL3_InitForSDLRenderer(win, ren);
+    ImGui_ImplSDLRenderer3_Init(ren);
+    const int n = (int)buttons.size();
+    int answer = -1, frame = 0;
+    bool running = true;
+    while (running) {
+        ++frame;
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            ImGui_ImplSDL3_ProcessEvent(&e);
+            if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) running = false;
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_ESCAPE) running = false;
+        }
+        ImGui_ImplSDLRenderer3_NewFrame();
+        ImGui_ImplSDL3_NewFrame();
+        ImGui::NewFrame();
+        std::string work_line;
+        float work_fill = -1;
+        if (poll && !(*poll)(&work_line, &work_fill)) answer = -2, running = false;
+        const ImGuiViewport *vp = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(vp->Pos);
+        ImGui::SetNextWindowSize(vp->Size);
+        const float fsz = ImGui::GetFontSize(), band = fsz * 2.9f, pad = fsz * 1.2f, W = vp->Size.x, w = W - 2 * pad;
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
+        ImGui::Begin("##message", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                            ImGuiWindowFlags_NoBringToFrontOnFocus);
+        ImGui::PopStyleVar();
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + W, vp->Pos.y + band), HEADER);
+        dl->AddRectFilled(ImVec2(vp->Pos.x, vp->Pos.y + band), ImVec2(vp->Pos.x + W, vp->Pos.y + band + 3 * scale), RED_RULE);
+        dl->AddRectFilled(ImVec2(vp->Pos.x, vp->Pos.y + band + 3 * scale), ImVec2(vp->Pos.x + W, vp->Pos.y + band + 5 * scale), GREEN_RULE);
+        accented(dl, ImVec2(vp->Pos.x + pad, vp->Pos.y + (band - fsz) * .5f), GOLD, title.c_str());
+        const float bh = fsz * 2.2f, gap = pad * .5f, work_h = poll ? fsz * 2.6f : 0;
+        const float top_buttons = vp->Size.y - pad - bh;
+        if (frame == 2) {  // (the window as tall as its text and buttons need, 300 to 820 points, centred again)
+            const float text_h = ImGui::CalcTextSize(text.c_str(), NULL, false, w - st.WindowPadding.x * 2).y;
+            const float want = band + pad + text_h + st.WindowPadding.y * 2 + gap + work_h + bh + pad + fsz;  // (a line to spare)
+            int ww = 0, wh = 0, pw = 0, ph = 0;
+            SDL_GetWindowSize(win, &ww, &wh);
+            SDL_GetWindowSizeInPixels(win, &pw, &ph);
+            const float k = ph > 0 ? (float)wh / ph : 1.f;
+            const int h = (int)std::clamp(want * k, 300 * scale * k, 820 * scale * k);
+            if (std::abs(h - wh) > 4) {
+                SDL_DisplayID d = SDL_GetDisplayForWindow(win);
+                SDL_SetWindowSize(win, ww, h);
+                SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED_DISPLAY(d), SDL_WINDOWPOS_CENTERED_DISPLAY(d));
+            }
+        }
+        ImGui::SetCursorPos(ImVec2(pad, band + pad));
+        ImGui::BeginChild("##text", ImVec2(w, top_buttons - gap - band - pad - work_h), ImGuiChildFlags_AlwaysUseWindowPadding);
+        wrapped(text, TEXT);
+        ImGui::EndChild();
+        if (poll) {  // (the bar and its line, between the text and the buttons)
+            const float r = fsz * .35f, x0 = vp->Pos.x + pad, y0 = vp->Pos.y + top_buttons - gap - work_h + fsz * .4f;
+            const ImVec2 a(x0, y0), b(x0 + w, y0 + 2 * r);
+            dl->AddRectFilled(a, b, PLATE, r);
+            if (work_fill > 0) dl->AddRectFilled(a, ImVec2(x0 + std::max(2 * r, w * std::min(work_fill, 1.f)), b.y), GOLD, r);
+            dl->AddRect(a, b, GOLD, r, std::max(1.f, scale));  // (its thickness: Dear ImGui 1.92.8 has it before the flags)
+            const ImVec2 ts = ImGui::CalcTextSize(work_line.c_str());
+            dl->AddText(ImVec2(x0 + (w - ts.x) * .5f, b.y + fsz * .35f), DIM, work_line.c_str());
+        }
+        std::vector<const char *> labels;
+        for (const std::string &b : buttons) labels.push_back(b.c_str());
+        const std::vector<float> widths = n ? row_widths(labels, w, gap) : std::vector<float>();
+        float x = pad;
+        for (int i = 0; i < n; i++) {
+            ImGui::SetCursorPos(ImVec2(x, top_buttons));
+            if (button(fmt("%s##b%d", buttons[i].c_str(), i).c_str(), ImVec2(widths[i], bh), i == 0)) answer = i, running = false;
+            if (frame == 2 && i == 0) ImGui::SetKeyboardFocusHere(-1);
+            x += widths[i] + gap;
+        }
+        ImGui::End();
+        ImGui::Render();
+        SDL_SetRenderDrawColor(ren, 50, 25, 24, 255);
+        SDL_RenderClear(ren);
+        ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), ren);
+        if (shot && frame == 20) {
+            if (SDL_Surface *s = SDL_RenderReadPixels(ren, NULL)) SDL_SavePNG(s, shot), SDL_DestroySurface(s);
+            running = false;
+        }
+        SDL_RenderPresent(ren);
+    }
+    ImGui_ImplSDLRenderer3_Shutdown();
+    ImGui_ImplSDL3_Shutdown();
+    ImGui::DestroyContext(ctx);
+    ImGui::SetCurrentContext(previous);
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(win);
+    return answer < n ? answer : -1;
 }
 #endif

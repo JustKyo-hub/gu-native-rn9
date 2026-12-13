@@ -66,6 +66,11 @@ public class GameActivity extends SDLActivity {
             return;
         }
         Diag.install(this);  // (1.0.1: the versions seen, a Java crash's stack for Share log)
+        try {  // (1.2: the settings' Check now only in the official app, the one that can update itself: Updater)
+            if (Updater.official(this)) android.system.Os.setenv("MH_UPDATER", "1", true);
+        } catch (Exception e) {
+            Log.w(TAG, "updater: " + e);
+        }
         prepareFiles();
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -469,6 +474,17 @@ public class GameActivity extends SDLActivity {
     public static void showShortcut() {
         SDLActivity activity = mSingleton;
         if (activity != null) activity.startActivity(new Intent(activity, ShortcutActivity.class));
+    }
+
+    /**
+     * (1.2) Settings -> System -> Check now (only shown in the official app: MH_UPDATER, onCreate): UpdateActivity asks
+     * GitHub now, over the game.
+     */
+    public static void showUpdater() {
+        SDLActivity activity = mSingleton;
+        if (activity != null)
+            activity.startActivity(new Intent(activity, UpdateActivity.class).putExtra(UpdateActivity.EXTRA_MODE, "manual")
+                                                                             .putExtra(UpdateActivity.EXTRA_IN_GAME, true));
     }
 
     /** Ajustes -> Carpeta de partidas. */

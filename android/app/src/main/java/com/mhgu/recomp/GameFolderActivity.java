@@ -406,6 +406,7 @@ public class GameFolderActivity extends Activity {
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (Notices.onResult(code)) return;  // (1.2: UpdateActivity's Not now: on to the game)
         if (code == BUILD) {  // (back from BuilderActivity: the game code made, or not; the folder is looked at again)
             builtSeen = BuilderService.job.started;
             if (buildFolder != null) verify(buildFolder);

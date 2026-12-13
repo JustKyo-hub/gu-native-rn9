@@ -7,6 +7,9 @@
 
 #include "camera_jitter.h"
 #include "gamefolder.h"
+#ifdef _WIN32
+#include "pc_updates.h"  // (1.2: the update notice and the in-app update)
+#endif
 #include "gamelib.h"
 #include "hle.h"
 #include "hle/flexcancel.h"
@@ -246,6 +249,10 @@ int main(int argc, char **argv) {
     if (!given) {  // standalone (the build folder): data\ holds the game files; caches, mods and log.txt beside, saves
         plat_standalone();  // in the player's folder (%APPDATA%\MHGURecomp\save)
         fprintf(stderr, "MHGU Recomp %s\n", MHGU_VERSION);  // (log.txt's first line: before anything that logs or stops)
+#ifdef _WIN32
+        pc_updates_start();  // (1.2: the day's check of GitHub's latest release, and what the last in-app update did)
+        if (pc_update_notice()) return 0;  // (a newer release, at most once a day; 1.2: installed now, by the helper)
+#endif
         static char data[1100] = "data";
         char exe[1024];
         if (getenv("MHGU_HOME") && plat_exe_path(exe, sizeof exe)) {  // (running elsewhere: the files beside the exe)

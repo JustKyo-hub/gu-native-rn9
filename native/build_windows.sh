@@ -52,6 +52,8 @@ DIST="$OUT/MHGU"
 A="$ROOT/android/app/src/main/assets"
 mkdir -p "$DIST/extras"
 cp "$OUT/MHGU.exe" "$OUT/mhguffmpeg.dll" "$DEPS/sdl3/bin/SDL3.dll" "$DIST/"
+# (1.2: the in-app update's helper, native/windows/update_helper.c: it puts a new version's files in once MHGU.exe has closed)
+cp "$OUT/MHGU-updater.exe" "$DIST/"
 # XeSS-SR's libxess.dll (the XeSS SDK 3.0.2's, from deps/build_deps.sh win64 xess), when deps has it with its license:
 # loaded at run time by runtime/nvn/vulkan/xess.c (without it the game uses FSR 3.1). Shipped byte for byte as Intel
 # signed it: one that differs is left out
@@ -127,6 +129,7 @@ MW="$(cygpath -u "$LLVM_MINGW")"
     echo; echo "libxess.dll: Intel's XeSS-SR runtime, unmodified, as Intel released it (XeSS.txt). It needs the Microsoft Visual C++ Redistributable (x64), which is not included."
   fi
   echo; echo "gamelib_id.txt, pipelines.list, game_files.txt, builder_tools.zip and extras: the project's own files (builder_tools.zip: the tools that make the game code, under the project's license)."
+  echo; echo "MHGU-updater.exe: the in-app update's helper, which puts a new version's files in once MHGU.exe has closed and opens it again (the project's own, with its license)."
   echo; echo "Nothing of the game is included: each player makes the game code library, mhgugame.dll, from their own copy of the game. To make it, the program downloads Python and Zig the first time (Builder-tools.txt). The Vulkan loader is the graphics driver's."
   echo; echo "Monster Hunter is a trademark of the Great C. This project is not affiliated with, endorsed by or sponsored by the Great C or the Great N."
   echo; echo "----------------------------------------"
@@ -137,6 +140,7 @@ MW="$(cygpath -u "$LLVM_MINGW")"
   if [ -f "$DIST/libxess.dll" ]; then
     echo; echo "libxess.dll: el XeSS-SR de Intel, sin modificar, tal como Intel lo publica (XeSS.txt). Necesita el Microsoft Visual C++ Redistributable (x64), que no viene incluido."
   fi
+  echo; echo "MHGU-updater.exe: el ayudante de la actualización desde el juego, que pone los archivos de una versión nueva cuando MHGU.exe se cerró y lo vuelve a abrir (propio del proyecto, con su licencia)."
   echo; echo "gamelib_id.txt, pipelines.list, game_files.txt, builder_tools.zip y extras: archivos propios del proyecto (builder_tools.zip: las herramientas que crean el código del juego, con la licencia del proyecto)."
   echo; echo "No incluye nada del juego: cada jugador arma la librería de código del juego, mhgugame.dll, con su propia copia del juego. Para crearla, el programa descarga Python y Zig la primera vez (Builder-tools.txt). El cargador de Vulkan es el del controlador (driver) de la tarjeta gráfica."
   echo; echo "Monster Hunter es una marca de la Gran C. Este proyecto no está afiliado, respaldado ni patrocinado por la Gran C ni la Gran N."
@@ -186,7 +190,7 @@ if [ "${PACK:-0}" = 1 ]; then
     exit 1
   fi
   XZ=""; [ -f "$DIST/libxess.dll" ] && XZ=MHGU/libxess.dll  # (XeSS-SR, when this build has it)
-  (cd "$OUT" && "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -a -c -f "$Z" MHGU/MHGU.exe MHGU/mhguffmpeg.dll MHGU/SDL3.dll \
+  (cd "$OUT" && "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -a -c -f "$Z" MHGU/MHGU.exe MHGU/MHGU-updater.exe MHGU/mhguffmpeg.dll MHGU/SDL3.dll \
      $XZ MHGU/gamelib_id.txt MHGU/builder_tools.zip MHGU/pipelines.list MHGU/game_files.txt MHGU/extras MHGU/licenses) \
      || { echo "zip: failed"; exit 1; }
   (cd "$OUT" && sha256sum "$Z" > "$Z.sha256.txt")

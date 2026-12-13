@@ -28,6 +28,9 @@
 #include "savefolder.h"
 #include "touch.h"
 #include "hle/input.h"
+#ifdef _WIN32
+#include "pc_updates.h"  // (1.2: an update waiting for the program to close)
+#endif
 
 static int launch_argc;
 static char **launch_argv;
@@ -42,6 +45,9 @@ void vk_exit_begin(void);  // (nvn/vulkan/device.c)
 // exit() destroys C++ statics they may still be drawing with (vk_exit_begin)
 static void leave(void) {
     savefolder_leave();  // (1.2: the save folder's in-use mark out first)
+#ifdef _WIN32
+    pc_update_at_exit();  // (1.2: an update downloaded and checked goes in now; its helper opens the program again)
+#endif
     vk_exit_begin();
     exit(0);
 }
@@ -484,6 +490,9 @@ int ui_run(void) {
         if (action == 13) pcb_request_open(), action = 2;  // (Build the game code: the next start opens the builder)
 #endif
         if (action == 2) {
+#ifdef _WIN32
+            if (pc_update_ready()) leave();  // (1.2: the update's helper opens the program again: no restart of its own)
+#endif
             if (restart_application()) leave();
             SDL_SetAtomicInt(&action_failed, 1);
         }

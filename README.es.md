@@ -619,6 +619,14 @@ teléfono en la sala de MHXX de una PC (por un servidor y en la misma Wi-Fi), y 
 
 ### Actualizar a una versión nueva
 
+Desde la 1.2 la app oficial se actualiza sola: cuando sale una versión nueva, la muestra al arrancar con su tamaño y **Ver
+cambios**, y **Actualizar** la descarga de Releases de esta página, la comprueba y la instala (engranaje, **Sistema**,
+**Buscar ahora** mira en el momento). Android te pide confirmar la instalación, y la primera vez que permitas a la app
+instalar apps ("Permitir de esta fuente", o "Confiar en esta fuente" en algunos teléfonos). Si Play Protect pregunta por
+la app, toca **Más detalles** y después **Instalar sin analizar** (o **Instalar de todos modos**, según el teléfono), o
+**Analizar app** si lo prefieres; si frenó la instalación, **Reintentar** en la pantalla de la app vuelve a preguntar sin
+descargar nada. Antes de instalar se guarda una copia de tu partida en la carpeta de copias. A mano:
+
 1. Descarga el APK nuevo desde [Releases](../../releases/latest) y ábrelo: se instala encima de la app que tienes. Tus
    partidas, ajustes, controles táctiles y carpeta del juego se mantienen.
 2. Si la versión nueva necesita un código del juego nuevo, la app dice "Este libmhgugame.so es de otra versión" al arrancar.
@@ -1079,6 +1087,11 @@ Para abrir `%APPDATA%`, escríbelo en la barra de direcciones del Explorador de 
 
 ### Actualizar a una versión nueva
 
+Desde la 1.2 la versión de PC también se actualiza sola: la tarjeta de la versión nueva al arrancar, o **F1**, **Sistema**,
+**Buscar ahora**. **Actualizar** descarga su zip de Releases de esta página y comprueba su SHA-256; después el juego se
+cierra, `MHGU-updater.exe` pone los archivos nuevos (nunca tus partidas, ajustes, mods ni `mhgugame.dll`; si algo falla,
+deja todo como estaba) y el juego se vuelve a abrir. A mano:
+
 1. Descomprime la versión nueva y copia sus archivos encima de los viejos. Tus ajustes, la carpeta que elegiste y la posición
    del HUD se mantienen, y tus partidas quedan como estaban en cualquier caso.
 2. Si la versión nueva necesita un código del juego nuevo, el juego dice "Este mhgugame.dll es de otra versión" al arrancar:
@@ -1184,8 +1197,11 @@ con otra clave tampoco se puede instalar encima de la app oficial. Desde la 0.1.
 firmada con otra clave lo avisa una vez al arrancar.
 
 La app también te avisa cuando sale una versión nueva. Como mucho una vez al día le pregunta a GitHub cuál es la última
-versión de este repositorio (no se envía nada más, ni siquiera el modelo del teléfono), y al abrir el juego te ofrece abrir
-su página. Nunca descarga ni instala nada por su cuenta. Engranaje, **Sistema**, **Buscar actualizaciones** lo apaga.
+versión de este repositorio (no se envía nada más, ni siquiera el modelo del teléfono), y al abrir el juego te avisa. Nunca
+descarga ni instala nada sin ti. Engranaje, **Sistema**, **Buscar actualizaciones** lo apaga. Desde la 1.2 la app oficial, y
+solo ella (firmada con esta clave), se actualiza sola: el APK sale solo de Releases de este repositorio, y antes de
+instalarlo comprueba su SHA-256 con el de la versión, su certificado (la huella de arriba), que sea esta misma app y que sea
+más nueva. Una copia firmada con otra clave sigue con el aviso que abre la página de la versión.
 
 La versión de PC no tiene esa firma: cada versión publica el SHA-256 de su zip. Para revisar el tuyo en Windows, abre una
 terminal en su carpeta y ejecuta `certutil -hashfile <archivo> SHA256`; el resultado tiene que coincidir con el de la versión.

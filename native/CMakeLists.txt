@@ -75,8 +75,30 @@ if(WIN32)
   set(LAUNCHER_SRC ${S}/runtime/launcher.cpp ${IMGUI}/imgui/backends/imgui_impl_sdl3.cpp
                    ${IMGUI}/imgui/backends/imgui_impl_sdlrenderer3.cpp)
   set_source_files_properties(${LAUNCHER_SRC} PROPERTIES COMPILE_OPTIONS "-O2;-fvisibility=hidden;-w")
-  add_executable(main WIN32 ${RT_ALL} ${LAUNCHER_SRC} ${RC})
+  # (1.2) the in-app update: runtime/pc_update.cpp (the same file as the other ports') and its glue, runtime/pc_updates.cpp.
+  # Only our release build can update itself: MH_OFFICIAL_RELEASE=1 in the release's environment when it is configured
+  # (build_windows.sh doesn't set it, so a build anyone else makes keeps the plain notice). MH_UPDATER_TEST=1: the test
+  # build, whose updater asks a server on this PC (http://127.0.0.1:8765) instead of GitHub; never with the release's flag.
+  set(UPDATE_SRC ${S}/runtime/pc_update.cpp ${S}/runtime/pc_updates.cpp)
+  add_executable(main WIN32 ${RT_ALL} ${LAUNCHER_SRC} ${UPDATE_SRC} ${RC})
   set_target_properties(main PROPERTIES OUTPUT_NAME MHGU ENABLE_EXPORTS ON)
+  if("$ENV{MH_OFFICIAL_RELEASE}" STREQUAL "1" AND "$ENV{MH_UPDATER_TEST}" STREQUAL "1")
+    message(FATAL_ERROR "MH_UPDATER_TEST is a test build's: never with MH_OFFICIAL_RELEASE")
+  elseif("$ENV{MH_OFFICIAL_RELEASE}" STREQUAL "1")
+    set_property(SOURCE ${UPDATE_SRC} APPEND PROPERTY COMPILE_DEFINITIONS PC_OFFICIAL_BUILD=1)  # (only the two files that read it)
+    message(STATUS "MHGU.exe: the release's build (it can update itself)")
+  elseif("$ENV{MH_UPDATER_TEST}" STREQUAL "1")
+    set_property(SOURCE ${UPDATE_SRC} APPEND PROPERTY COMPILE_DEFINITIONS PC_UPDATER_TEST=1)  # (only the two files that read it)
+    message(STATUS "MHGU.exe: the UPDATER TEST build (its updater asks http://127.0.0.1:8765)")
+  endif()
+  # MHGU-updater.exe, beside MHGU.exe: the in-app update's helper (windows/update_helper.c), which puts the new version's
+  # files in once the program has closed and opens it again. A window-less program of its own, with nothing of the game in it
+  add_executable(updater WIN32 ${CMAKE_CURRENT_LIST_DIR}/windows/update_helper.c ${CMAKE_CURRENT_LIST_DIR}/windows/update_helper.rc)
+  set_target_properties(updater PROPERTIES OUTPUT_NAME MHGU-updater)
+  target_compile_definitions(updater PRIVATE UNICODE _UNICODE)
+  target_link_options(updater PRIVATE -municode -static)
+  target_link_libraries(updater PRIVATE shell32)
+  add_dependencies(main updater)
   # (the version resource: VERSION's text and its numbers, 0.1.6 -> 0,1,6,0, unquoted: see MHGU.rc)
   string(REGEX MATCHALL "[0-9]+" RC_NUMBERS "${MHGU_VERSION}")
   list(APPEND RC_NUMBERS 0 0 0 0)
