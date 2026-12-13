@@ -44,13 +44,14 @@ typedef int xsock;
 
 // ---- the hub server's protocol (server/server.go)
 enum { S_LIST = 1, S_HOST, S_ATTACH, S_JOIN, S_UPDATE, S_PING, S_HUBS = 16, S_HOSTED, S_INCOMING, S_SPLICED, S_ERROR };
-enum { L_HELLO = 1, L_WELCOME, L_JOIN, L_LEAVE, L_DATA, L_BYE, L_FULL, L_PING };
+enum { L_HELLO = 1, L_WELCOME, L_JOIN, L_LEAVE, L_DATA, L_BYE, L_FULL, L_PING, L_AUX };
 #define HDR 24
 #define PEER_REC 140
 #define HELLO_SIZE (4 + PEER_REC + 16)
 #define MAX_FRAME (0x10000 + 64)
 #define RXQ 256
 #define EVQ 64
+#define AUXQ 32
 #define LINK_VERSION 2
 // A link's life: each end sends something (a PING when it has nothing else) at least every LINK_PING_MS, and a link
 // that brings nothing for LINK_DEAD_MS is gone (a phone whose Wi-Fi or battery went, with no FIN; 30 s since 1.0.2.7,
@@ -802,6 +803,9 @@ static int ev_r, ev_w;
 typedef struct { uint8_t from; uint16_t len; uint8_t data[XPL_MAX_DATA]; } Rx;
 static Rx rxq[RXQ];
 static int rx_r, rx_w;
+typedef struct { uint8_t from; uint16_t len; uint8_t data[XPL_MAX_AUX]; } Aux;  // (1.2: the ports' own messages)
+static Aux auxq[AUXQ];
+static int ax_r, ax_w;
 
 static void push_event(int kind, int station) {  // (mu held)
     if (ev_w - ev_r >= EVQ) ev_r++;
@@ -815,6 +819,14 @@ static void push_rx(int from, const uint8_t *d, uint32_t n) {  // (mu held)
     r->from = (uint8_t)from, r->len = (uint16_t)n;
     memcpy(r->data, d, n);
     rx_w++;
+}
+static void push_aux(int from, const uint8_t *d, uint32_t n) {  // (mu held)
+    if (!n || n > XPL_MAX_AUX) return;
+    if (ax_w - ax_r >= AUXQ) ax_r++;  // (full: the oldest dropped)
+    Aux *a = &auxq[ax_w % AUXQ];
+    a->from = (uint8_t)from, a->len = (uint16_t)n;
+    memcpy(a->data, d, n);
+    ax_w++;
 }
 static void put_peer(uint8_t *b, const XplPeer *p) {
     memset(b, 0, PEER_REC);
@@ -1026,7 +1038,20 @@ static void *guest_thread(void *arg) {
                 if (n >= 0) why = "it left";
                 break;
             }
-            if (type != L_DATA || n < 4) continue;  // (PING: only that the link lives)
+            if (type == L_AUX && n > 4 && n <= 4 + XPL_MAX_AUX) {  // (1.2) to the host's own port, on to every other station
+                pthread_mutex_lock(&mu);
+                bool live = slots[sta].link == l;
+                if (live) {
+                    buf[0] = (uint8_t)sta;
+                    push_aux(sta, buf + 4, (uint32_t)n - 4);
+                    for (int i = 1; i < XPL_MAX_PEERS; i++)
+                        if (slots[i].used && i != sta) slot_put_locked(i, L_AUX, buf, (uint32_t)n, NULL, 0);
+                }
+                pthread_mutex_unlock(&mu);
+                if (!live) break;
+                continue;
+            }
+            if (type != L_DATA || n < 4) continue;  // (PING: only that the link lives; a frame of a later version: passed over)
             if (n > 4 + XPL_MAX_DATA) {  // (no batch of the engine's is bigger: a link that sends one ends)
                 why = "it sent a batch too big";
                 break;
@@ -1494,6 +1519,9 @@ static void *join_thread(void *arg) {
         } else if (type == L_LEAVE && n >= 1 && buf[0] >= 1 && buf[0] < XPL_MAX_PEERS && buf[0] != me && slots[buf[0]].used) {
             slots[buf[0]].used = false;
             push_event(XPL_EV_LEAVE, buf[0]);
+        } else if (type == L_AUX && n > 4 && n <= 4 + XPL_MAX_AUX) {  // (1.2: a port's message, the host's or one it passes on)
+            int from = buf[0];
+            if (from < XPL_MAX_PEERS && from != me && slots[from].used) push_aux(from, buf + 4, (uint32_t)n - 4);
         }
         pthread_mutex_unlock(&mu);
     }
@@ -1515,7 +1543,7 @@ bool xpl_host(const XplListing *l, const XplPeer *mine) {
     self.station = 0;
     me = 0, role = 1;
     slots[0].used = true, slots[0].p = self;
-    ev_r = ev_w = rx_r = rx_w = 0;
+    ev_r = ev_w = rx_r = rx_w = ax_r = ax_w = 0;
     push_event(XPL_EV_JOIN, 0);
     st = XPL_CONNECTING;
     if (!lan_off() && lan_open_locked()) st = XPL_UP;  // (the hub is up on the LAN at once; the server's listing follows)
@@ -1545,7 +1573,7 @@ bool xpl_join(uint64_t hub, const XplPeer *mine) {
         }
     pthread_mutex_unlock(&lan_mu);
     role = 2;
-    ev_r = ev_w = rx_r = rx_w = 0;
+    ev_r = ev_w = rx_r = rx_w = ax_r = ax_w = 0;
     st = XPL_CONNECTING;
     pthread_t th;
     bool ok = !pthread_create(&th, NULL, join_thread, (void *)(uintptr_t)gen);
@@ -1571,7 +1599,7 @@ void xpl_leave(void) {
     bool was = role != 0;
     for (int i = 0; i < XPL_MAX_PEERS; i++)
     reset_locked();
-    ev_r = ev_w = rx_r = rx_w = 0;
+    ev_r = ev_w = rx_r = rx_w = ax_r = ax_w = 0;
     st = XPL_OFF;
     pthread_mutex_unlock(&mu);
     if (was) XLOG("[xplay] left the hub\n");
@@ -1619,6 +1647,45 @@ bool xpl_send(int to, const void *data, uint32_t len) {
     bool ok = r == Q_OK;
     pthread_mutex_unlock(&mu);
     return ok;
+}
+// (1.2) the ports' own messages: a player's to the host, which passes them on; the host's to every player
+bool xpl_send_aux(const void *data, uint32_t len) {
+    if (!len || len > XPL_MAX_AUX) return false;
+    uint8_t h[4] = {0, 0, 0, 0};
+    bool ok = false;
+    pthread_mutex_lock(&mu);
+    if (st == XPL_UP && me >= 0) {
+        h[0] = (uint8_t)me;
+        if (role == 2) {
+            Link *l = slots[0].link;
+            int r = l ? link_put(l, L_AUX, h, 4, data, len) : Q_GONE;
+            if (r == Q_FULL) {  // (the host stopped reading: as xpl_send)
+                link_ref(l);
+                link_gone_locked(l, "too far behind");
+                link_unref(l);
+            }
+            ok = r == Q_OK;
+        } else if (role == 1) {
+            for (int i = 1; i < XPL_MAX_PEERS; i++)
+                if (slots[i].used) slot_put_locked(i, L_AUX, h, 4, data, len);
+            ok = true;
+        }
+    }
+    pthread_mutex_unlock(&mu);
+    return ok;
+}
+int xpl_recv_aux(int *from, void *buf, uint32_t cap) {
+    pthread_mutex_lock(&mu);
+    int n = -1;
+    if (ax_r < ax_w) {
+        Aux *a = &auxq[ax_r % AUXQ];
+        n = a->len <= cap ? a->len : (int)cap;
+        memcpy(buf, a->data, (size_t)n);
+        *from = a->from;
+        ax_r++;
+    }
+    pthread_mutex_unlock(&mu);
+    return n;
 }
 int xpl_recv(int *from, void *buf, uint32_t cap) {
     pthread_mutex_lock(&mu);

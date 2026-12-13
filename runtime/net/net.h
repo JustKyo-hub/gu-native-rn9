@@ -147,7 +147,7 @@ int xroom_chat_take(char (*lines)[600], int max);
 
 // xlobby.c: the public rooms of the yuzu family where this game is played, from the community lobby they list them in
 #define XLOBBY_HOST "api.ynet-fun.xyz"
-#define XLOBBY_MAX 64
+#define XLOBBY_MAX 256  // (1.2: every room of this game the lobby lists, 64 before; MHXX's, MH4U's and MH3U's lists have no cap)
 enum { XL_NONE, XL_BUSY, XL_DONE, XL_FAILED };
 typedef struct {
     char name[96], address[64];

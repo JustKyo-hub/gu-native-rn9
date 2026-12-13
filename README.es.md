@@ -597,6 +597,9 @@ XX 1.4, el juego del que viene MHGU, en teléfonos y PC) en las mismas salas:
    El anfitrión puede estar en cualquiera de los dos juegos. Un aviso dice cuándo entra un jugador de MHXX.
 4. Misiones: el anfitrión publica una en el mostrador, los demás se unen en el **tablón de misiones** y eligen **Listo**
    en la puerta de salida, y el anfitrión sale último.
+5. El chat (1.2): con **Chat de la sala** activado, su pestaña **Sala** habla con todos los de la sala cruzada, también
+   los jugadores de MHXX (su pestaña **Sala**). El anfitrión pasa las líneas: con un anfitrión en la 1.1 o anterior no
+   llegan.
 
 Mientras está activado, estas salas van por el enlace de juego cruzado: quienes lo tienen apagado (y las versiones
 anteriores de la app) no las ven, ni tú las suyas; apágalo para volver a jugar con ellos. El juego funciona como el

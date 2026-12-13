@@ -581,6 +581,8 @@ Players of this app can play with players of the [MHXX port](https://github.com/
    and join it. The host can be on either game. A notice says when an MHXX player joins.
 4. Quests: the host posts one at the counter, the others join it at the **Quest Board** and choose **Ready** at the
    Departure Gate, and the host departs last.
+5. The chat (1.2): with **Hub chat** on, its **Hub** tab talks to everyone in the crossplay hub, the MHXX players too
+   (their **Room** tab). The host passes the lines on: with a host on 1.1 or older they don't get through.
 
 While it is on, these hubs go through the crossplay link: players who have it off (and older versions of the app) don't
 see them, and you don't see theirs; turn it off to play with them again. The game plays as the original: **Sync small
