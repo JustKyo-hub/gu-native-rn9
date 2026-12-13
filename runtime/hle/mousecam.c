@@ -87,6 +87,7 @@ bool touch_lock_assist_waiting(void);  // (...and waits for that aim to come up)
 bool touch_lock_player_aims(void);     // (a bowgun aimed with the player's own R, from any input: no locked shot)
 bool touch_lock_still(void);          // (a locked shot standing still, 0.1.8's: the hunter turned to the monster)
 float touch_aim_pitch(void);           // (the touch aim's slide up or down since the last update, degrees: taken)
+float touch_aim_yaw(void);             // (a bow's or a bowgun's aim turned right since the last update, degrees)
 #define LOCK_AFTER_TURN 600000000ull  // (a turn the game made: the follow waits this long, as after one by hand)
 static volatile uint64_t g_turn_ns;   // the game's last turn (camera_stick)
 static uint32_t g_cam_seen;
@@ -351,17 +352,50 @@ static void aim_at_monster(uint32_t h) {
 // Sidestep Shot) - writing the heading there turned them toward the monster (#132, #177). A turn by hand meanwhile makes
 // the shot the player's too. (each update of the local hunter: the hunt camera's handler doesn't run while a gun aims)
 // The touch aim's slide up and down, while a gun or a bow aims: the aim's pitch itself (hunter +0x2714 and +0x14b8,
-// as a locked shot writes it), within the aim's own reach, 45 degrees up and 30 down
-static void aim_pitch(uint32_t h) {
-    float deg = touch_aim_pitch();
-    if (deg == 0.0f || !weapon_aiming(h)) return;
+// as a locked shot writes it), within the aim's own reach, 45 degrees up and 30 down.
+// (next) A bow's own aim (weapon_bow_aiming: its aiming mode, a draw from it) and a bowgun's (weapon_gun_aiming: its
+// quick aim, its scope, the aim after a shot from them) are turned here both ways, their pitch and their heading, from
+// the drag, the gyro, the mouse and the stick (host_input.c): the game's own turn went by the stick's axes one by one,
+// each past a dead zone of half a tilt, so the reticle went in four directions. A bow's pitch is +0x14b8 alone (the game
+// leaves +0x2714 at 0 there), read back as a bowgun's reach (100 up 45 degrees, -100 down 30); its heading is the
+// hunter's (+0x14a0, turned right as it goes down: the stick's own way, measured on the PC), which the weapon's camera
+// and the shot follow
+static void aim_turn(uint32_t h) {
+    float deg = touch_aim_pitch(), yaw = touch_aim_yaw();
+    static float rest;  // (a part of a heading unit left over: a slow turn adds up)
     const float U = 65536.0f / (2.0f * 3.14159265f), UP = 45.0f * 3.14159265f / 180.0f, DOWN = 30.0f * 3.14159265f / 180.0f;
-    float rise = (int16_t)LD16(h + PL_PITCH) / U + deg * 3.14159265f / 180.0f;
-    if (rise > UP) rise = UP;
-    if (rise < -DOWN) rise = -DOWN;
-    float aim = 100.0f * rise / (rise >= 0.0f ? UP : DOWN);
-    STF(h + PL_AIM, aim), STF(h + PL_AIM2, aim);
-    ST16(h + PL_PITCH, (uint16_t)(int16_t)lrintf(rise * U));
+    int gun_kind = weapon_gun_aiming(h);
+    bool bow = weapon_bow_aiming(h), gun = gun_kind != 0;
+    int kind = bow ? 3 : gun_kind;
+    static int kind_was;  // (MHGU_TOUCH_LOG: as it changes, with the action)
+    static int dbg = -1;
+    if (dbg < 0) dbg = getenv("MHGU_TOUCH_LOG") != NULL;
+    static const char *const KIND[4] = {"off", "on: a bowgun's quick aim", "on: a bowgun's scope", "on: a bow's"};
+    if (kind != kind_was && dbg)
+        LOG("[aim] the port turns the aim: %s (action %04x:%03u)\n", KIND[kind], weapon_action(h) >> 16,
+            weapon_action(h) & 0xffffu);
+    kind_was = kind;
+    if (!bow && !gun) {
+        rest = 0.0f;
+        if (deg == 0.0f || !weapon_aiming(h)) return;  // (1.1, A2: a gun's aim not yet seen by weapon_gun_aiming)
+    }
+    if (deg != 0.0f) {
+        // (from +0x14b8, a bowgun's too: the game turns that one and makes +0x2714 of it the next update, so read from
+        // +0x2714 - the 1.1's - a small turn was lost to it: a gun's pitch by the gyro at 4 degrees a second, none)
+        float aim = LDF(h + PL_AIM);
+        if (!isfinite(aim) || aim > 100.0f || aim < -100.0f) aim = 0.0f;
+        float rise = aim / 100.0f * (aim >= 0.0f ? UP : DOWN) + deg * 3.14159265f / 180.0f;
+        if (rise > UP) rise = UP;
+        if (rise < -DOWN) rise = -DOWN;
+        aim = 100.0f * rise / (rise >= 0.0f ? UP : DOWN);
+        STF(h + PL_AIM, aim), STF(h + PL_AIM2, aim);
+        if (!bow) ST16(h + PL_PITCH, (uint16_t)(int16_t)lrintf(rise * U));
+    }
+    if (!bow && !gun) return;
+    float turn = -yaw * 65536.0f / 360.0f + rest;
+    int units = (int)turn;
+    rest = turn - (float)units;
+    if (units) ST32(h + PL_HEADING, (LD32(h + PL_HEADING) + (uint32_t)units) & 0xffffu);
 }
 
 void mousecam_lock_shot(void) {
@@ -369,7 +403,7 @@ void mousecam_lock_shot(void) {
     static bool armed, stance_was, fire_was;
     static uint64_t fired, others_was;
     uint32_t h = weapon_hunter();
-    aim_pitch(h);
+    aim_turn(h);
     int ranged = weapon_ranged(h);
     bool stance = weapon_stance(h);  // (this update's, before the press: the next update's question)
     bool was = stance_was;
