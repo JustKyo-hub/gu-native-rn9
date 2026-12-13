@@ -110,6 +110,36 @@ bool weapon_bow_aiming(uint32_t h) {
     return st == 0x10 && (no == 12 || no == 11 || no <= 3 || no == 5 || no == 13);
 }
 
+// (next) A bowgun's own aim, which the port turns as a bow's (hle/mousecam.c aim_turn): its quick aim and its scope
+// (weapon_aiming: 0001:045-048 with the gun's own camera up, 0002:016) and, R still held, the aim after a shot, a reload or
+// the empty magazine's click from it (0010:xxx, then 0001:000 with the gun's camera still up), until the hunt camera is
+// back (R let go) or another action comes. The game turns it as a bow's: up and down the pitch (+0x14b8 and +0x2714),
+// across the heading, each axis past a dead zone of half a tilt (the PC, 2026-12-12, a light and a heavy bowgun alike:
+// the quick aim across 0.52 209 a 30 fps update, 0.70 282, 1.0 403 - at once at half its speed -, up 2.0, 2.75, 3.9 aim
+// units; the same in the 0001:000 after a shot; the scope faster, 512 across and 6.0 up at a full tilt, 192 across at
+// 0.70). The 1.1 (A2) turned the pitch itself from the drag, the gyro and the mouse; across went on through the stick, so
+// a slow drag across, or the gyro's small turns, moved nothing. 1 the quick aim, 2 the scope (the weapon's command table
+// 40 a light bowgun's, 43 a heavy one's, 0 their quick aim: the player's +0x24ac, 2000 + n for its table n;
+// hle/movelog.c), 0 none. The hunter's update asks (aim_turn); the other threads read its answer (weapon_gun_aim_now)
+#define PL_CMD_TABLE 0x24acu
+static volatile int g_gun_aim;
+int weapon_gun_aiming(uint32_t h) {
+    static bool seen;  // (an aim of the gun's own since its camera came up)
+    int on = 0;
+    if (weapon_ranged(h) != WEAPON_BOWGUN || !(LD8(h + PL_FLAGS) & 1) || mousecam_hunt_camera()) {
+        seen = false;
+    } else {
+        uint32_t st = LD16(h + PL_ACT_ST), no = LD16(h + PL_ACT_NO);
+        if (weapon_aiming(h)) seen = true, on = 1;
+        else if (seen && (st == 0x10 || (st == 1 && no == 0))) on = 1;
+        else seen = false;
+        if (on && LD32(h + PL_CMD_TABLE) == (LD32(h) == VT_LIGHT ? 2040u : 2043u)) on = 2;
+    }
+    g_gun_aim = on;
+    return on;
+}
+int weapon_gun_aim_now(void) { return g_gun_aim; }
+
 // Aiming a bow or a bowgun, for the gyro (runtime/host_input.c gyro_update): a gun's quick aim and its scope (their own
 // camera up: weapon_aiming), its crouching fire (0010:026, 028, 029, 033); a bow's aiming mode (0010:012 a while: a shot
 // from the stance passes through it for a moment on its way back) and a shot taken from it (its draw 0010:002 and its

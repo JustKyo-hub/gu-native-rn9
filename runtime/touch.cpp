@@ -1239,7 +1239,7 @@ uint64_t stale_limit(void) { return std::clamp<uint64_t>(3 * g_frame_ns.load(), 
 std::atomic<uint64_t> g_held_ns;
 std::atomic<uint64_t> g_part_moved_ns, g_step_ns;  // (a part of the HUD moved in the editor, the game's last step: touch_editor_step)
 std::atomic<float> g_aim_pitch_deg;  // (the aim's slide up or down, degrees not yet given to the aim: touch_aim_pitch)
-std::atomic<float> g_aim_yaw_deg;    // (a bow's aim turned right, degrees not yet given to it: touch_aim_yaw)
+std::atomic<float> g_aim_yaw_deg;    // (a bow's or a bowgun's aim turned right, degrees not yet given: touch_aim_yaw)
 uint64_t hud_now(void) {
     uint64_t held = g_held_ns.load();
     return held ? held : SDL_GetTicksNS();
@@ -4039,8 +4039,8 @@ extern "C" void touch_game_held(bool on) { g_held_ns = on ? SDL_GetTicksNS() : 0
 // (hle/mousecam.c, each update of the hunter: the degrees the aim's slide turns the aim up by, taken)
 extern "C" float touch_aim_pitch(void) { return g_aim_pitch_deg.exchange(0.0f); }
 extern "C" void touch_aim_pitch_add(float deg) { g_aim_pitch_deg = g_aim_pitch_deg.load() + deg; }
-// (a bow's own aim turned right by deg, from the drag, the gyro, the mouse and the stick: host_input.c; hle/mousecam.c
-// aim_turn takes it each update)
+// (a bow's or a bowgun's own aim turned right by deg, from the drag, the gyro, the mouse and the stick: host_input.c;
+// hle/mousecam.c aim_turn takes it each update)
 extern "C" float touch_aim_yaw(void) { return g_aim_yaw_deg.exchange(0.0f); }
 extern "C" void touch_aim_yaw_add(float deg) { g_aim_yaw_deg = g_aim_yaw_deg.load() + deg; }
 
