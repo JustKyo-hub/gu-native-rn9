@@ -213,6 +213,10 @@ Converted convert(const std::string &text, Game from, Game to, float aspect, boo
     };
     auto missing = [&](const std::string &key) {
         if (key == "layout") return;  // (the 3DS ports' old menu layout button: never shown)
+        // (buttons every port has, which this one places apart from its profiles' controls: not missing, its own place)
+        static const char *const OWN_PLACE[] = {"weapon_tree", "item_wheel", "chat_button", "lock_on", "map_toggle", "settings"};
+        for (const char *k : OWN_PLACE)
+            if (key == k) return;
         add_once(c.missing, key_title(key, spanish));
     };
     std::vector<std::string> later;  // (lines kept for after the places: as this port's own files have them)
@@ -279,6 +283,7 @@ Converted convert(const std::string &text, Game from, Game to, float aspect, boo
                     out += buf, c.placed++;
             continue;
         }
+        if (key.compare(0, 7, "pc_hud_") == 0) continue;  // (the MHGU port's HUD without the touch controls: its own game's)
         if (key == "fps_counter" || key == "monster_bars" || key == "quick_items" || key == "item_zone" || key.compare(0, 4, "hud_") == 0) {
             if (ds_both) later.push_back(line);  // (the 3DS ports' own pieces: the same in the three)
             continue;
