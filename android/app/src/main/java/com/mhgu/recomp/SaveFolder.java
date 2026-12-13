@@ -652,7 +652,7 @@ final class SaveFolder {
         AppHome.writeText(file(c, "start_notice.txt"), "en=" + en + "\nes=" + es + "\n");
     }
 
-    /** A sync app's copy: "x (1)", "x (Guille's conflicted copy 2026-12-12)", "x.sync-conflict-...", "x-conflict"... */
+    /** A sync app's copy: "x (1)", "x (Sam's conflicted copy 2026-12-12)", "x.sync-conflict-...", "x-conflict"... */
     static boolean syncCopy(String name) {
         String n = name.toLowerCase(Locale.ROOT);
         if (n.contains("-in-use") || n.startsWith("readme") || n.startsWith("leeme")) return false;  // (a mark's, the README's)
