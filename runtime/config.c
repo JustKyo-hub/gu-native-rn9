@@ -513,10 +513,15 @@ static const char DEFAULT_INI[] =
     "ShowWeaponTree = On\n"
     "\n"
     "; The Hunter Arts' own buttons in a quest (1, 2, 3, as many as you have): a tap performs that art as a tap on its\n"
-    "; row of the HUD's panel does, with the controls of your Control Type. The ring round each one is its gauge, gold and\n"
-    "; glowing when the art is ready (1.2). Move them in Customize controls and HUD\n"
+    "; row of the HUD's panel does, with the controls of your Control Type. A ring round each one fills with its charge;\n"
+    "; until it is full the button is faded and does nothing, ready the ring is green (1.2). Move them in Customize\n"
+    "; controls and HUD\n"
     "; Default: Off\n"
     "ShowArtButtons = Off\n"
+    "\n"
+    "; With ShowArtButtons On: the game's own Hunter Arts panel off the screen, for those who use the buttons (1.2)\n"
+    "; Default: Off\n"
+    "HideArtsPanel = Off\n"
     "\n"
     "; With StickRun On: the sprint lock's circle shown as a button of its own while you can run, where it is (above the\n"
     "; stick, or where Customize controls and HUD put it). A tap starts the run by itself, forward where the camera\n"
@@ -1234,6 +1239,7 @@ const ConfigSetting g_settings[] = {
     ON_OFF("Touch", "CameraRightHalf", touch_show[TB_CAM_RIGHT], false),  // (1.0.2, S-CAM)
     ON_OFF("Touch", "ShowWeaponTree", touch_show[TB_WEAPON_TREE], false),  // (1.0.2: runtime/weapon_tree.h)
     ON_OFF("Touch", "ShowArtButtons", touch_show[TB_ART_BUTTONS], false),  // (1.1, A13: runtime/touch.cpp C_ART1..3)
+    ON_OFF("Touch", "HideArtsPanel", touch_show[TB_HIDE_ARTS_HUD], false),  // (1.2: nvn/vulkan/exec.c)
     ON_OFF("Touch", "AutoRunButton", touch_show[TB_RUN_BUTTON], false),     // (1.1, A15: runtime/touch.cpp)
     ON_OFF("Touch", "ItemWheel", touch_show[TB_ITEM_WHEEL], false),         // (1.2: runtime/item_wheel.h)
     ON_OFF("Touch", "ItemWheelUse", touch_show[TB_WHEEL_USE], false),

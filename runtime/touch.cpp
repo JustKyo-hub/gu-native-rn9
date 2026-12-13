@@ -435,6 +435,12 @@ int art_state(int k, bool edit, float *fill = nullptr) {
     if (fill) *fill = (float)g / (float)f;
     return 0;
 }
+// (1.2, the owner's design) A Hunter Art's button is off until its art is ready (charging, just spent): faded, a tap does
+// nothing (control_face, art_ring). In the editor, and while no gauge is read, on
+bool art_off(int k, bool edit) {
+    int st = art_state(k, edit);
+    return st == 0 || st == 2;
+}
 bool arts_here(int i, bool menu) {
     if (menu || !config_live_touch_show(TB_ART_BUTTONS) || !g_in_quest.load() || g_prowler_now.load()) return false;
     // (1.2) the arts the game's gauges show (a full value of their own): one of a style with one art, none past them
@@ -3468,7 +3474,8 @@ extern "C" bool touch_event(const SDL_Event *e) {
             if (c == C_LOCKON) lock_set(s, !s.lock, "the Lock-on button");  // (as it lands; lit while held, presses nothing)
             if (c == C_MAPTOG) map_toggle(s);
             if (c == C_TREE) g_tree_tap = true, f->done = true;  // (1.0.2: the tree opens once the lock is let go)
-            if (is_art(c)) art_tap(s, c - C_ART1, now);  // (1.1, A13: as a tap on its row of the HUD's panel)
+            if (is_art(c) && !art_off(c - C_ART1, false)) art_tap(s, c - C_ART1, now);  // (1.1, A13: as a tap on its row of
+                                                                                     // the HUD's panel; 1.2: off until ready)
             // (1.2: the item wheel opens under this finger, which is its own from here: slid and let go picks; its lift
             // comes back here and presses nothing)
             if (c == C_WHEEL) item_wheel_open_drag(e->tfinger.fingerID, x / s.w, y / s.h), f->done = true;
@@ -5686,6 +5693,8 @@ int kept_mask(int i, uint64_t keep) {
 void control_face(ImDrawList *dl, ImFont *font, const Layout &l, int i, float w, float h, const State &s, float a) {
     Geo g = place(l, i, w, h);
     bool held = (s.latched >> i & 1) != 0;  // (a tap holds it down: lit)
+    const bool art_dim = is_art(i) && art_off(i - C_ART1, s.edit);  // (1.2: off until ready, faded and never lit)
+    if (art_dim) a *= .45f, held = false;
     if (i == C_ITEML || i == C_ITEMR) {  // (the editor's: in a hunt they go with the item bar)
         if (!pic_face(dl, l, i, g, 0.0f, a)) item_arrow_disc(dl, g, i == C_ITEML ? -1 : 1, false, a);
         return;
@@ -5823,6 +5832,7 @@ void control_face(ImDrawList *dl, ImFont *font, const Layout &l, int i, float w,
     if (is_ranged(i)) ranged_face(i, s.edit ? 1 : s.drawn, &ic, letter, sizeof letter);
     bool lit = mask || (i == C_LOCKON && s.lock && !s.edit);  // (the Lock-on button lit while the lock-on is on)
     if (is_art(i) && art_state(i - C_ART1, s.edit) == 1) lit = true;  // (1.2: a Hunter Art ready, lit gold)
+    if (art_dim) lit = false;
     icon(dl, ic, g.c, i == C_RFIRE ? r * .94f : r, fade(lit ? GLOW : INK, a), fade(DEEP, a));
     float br = std::max(r * (i == C_RFIRE ? .22f : .3f), .021f * h);  // (the large one's as large as the others')
     ImVec2 bc(g.c.x + r * .7f, g.c.y + r * .7f);
@@ -5866,10 +5876,10 @@ void art_ring(ImDrawList *dl, Geo g, int k, bool edit, float a) {
             dl->PathArcTo(g.c, ring, -PI * .5f, -PI * .5f + 2 * PI * std::min(fill, 1.0f), 48);
             dl->PathStroke(fade(GOLD, a), t * 1.3f);  // (as wide as the track: reads at a glance)
         }
-    } else if (st == 1) {
+    } else if (st == 1) {  // (the owner's design: ready, the whole ring green, a slow green glow round it)
         const float pulse = .5f + .4f * sinf(now / 1e9f * 5.0f);
-        dl->AddCircle(g.c, ring, fade(GLOW, a), 48, t);
-        dl->AddCircle(g.c, ring + t * 1.2f, fade(GLOW, a * pulse * .55f), 48, t * .8f);
+        dl->AddCircle(g.c, ring, fade(IM_COL32(104, 214, 76, 255), a), 48, t * 1.3f);
+        dl->AddCircle(g.c, ring + t * 1.3f, fade(IM_COL32(150, 240, 110, 255), a * pulse * .6f), 48, t * .8f);
     } else if (st == 2) {
         dl->AddCircle(g.c, ring, fade(RED, a), 48, t);
         const float an = now / 1e9f * 6.0f;

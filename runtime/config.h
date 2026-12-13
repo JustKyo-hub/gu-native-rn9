@@ -55,7 +55,9 @@ enum { TB_ATTACKS, TB_DODGE, TB_GUARD, TB_SHEATHE, TB_PLUS, TB_MINUS, TB_DPAD, T
        TB_RANGED, TB_FIRE, TB_SECOND, TB_AIM, TB_RSPECIAL, TB_AMMO, TB_ITEM_ARROWS, TB_MENU_ZL, TB_MENU_ZR, TB_MENU_PAD,
        TB_STICK_RUN, TB_GUARD_SLIDE, TB_LOCKON, TB_FLOAT_STICK, TB_MENU_LR, TB_DPAD_MENUS, TB_ARTS_PAD, TB_HOLD_HIDE,
        TB_SLIDE_BOTH, TB_CAM_RIGHT, TB_MAP_BUTTON, TB_WEAPON_TREE, TB_ART_BUTTONS, TB_RUN_BUTTON, TB_ITEM_WHEEL, TB_WHEEL_USE,
-       TB_COUNT };
+       TB_HIDE_ARTS_HUD, TB_COUNT };
+// (1.2) HideArtsPanel: with ShowArtButtons On, the game's own Hunter Arts panel off the screen (nvn/vulkan/exec.c: its
+// pieces not drawn, and no tap on it), off by default
 // (1.2) ItemWheel: the item wheel (runtime/item_wheel.h), its button on the screen, its key and its controller button; and
 // ItemWheelUse: the item picked on it used too (Y, as a tap on the item bar). Both off by default
 // (1.1, A15) AutoRunButton: the sprint lock's circle shown as a button of its own (runtime/touch.cpp), off by default

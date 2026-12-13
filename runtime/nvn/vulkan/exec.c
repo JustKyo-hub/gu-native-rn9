@@ -5375,6 +5375,10 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                             g_hud_shift_dx[part] = hp.shift_x, g_hud_shift_dy[part] = hp.shift_y;
                             part_k = hp.k * hp.g, hud_hidden = hp.hidden;  // (1.0.2: and the HUD's size)
                         }
+                        // (1.2) [Touch] HideArtsPanel: the Hunter Arts panel off the screen while their buttons are on
+                        // (runtime/touch.cpp C_ART1..3; hidden, it takes no taps either: zone_rect)
+                        if (part == HP_ARTS && config_live_touch_show(TB_HIDE_ARTS_HUD) && config_live_touch_show(TB_ART_BUTTONS))
+                            hud_hidden = true;
                     }
                     if (!hud_moves && !part_custom) new_pos_x = pos_x, new_pos_y = pos_y;  // (told only: drawn where the game put it)
                     // (1.0.2) The HUD's size ([Display] HUDSize, hud_global) for what the game draws as HUD in a hunt besides

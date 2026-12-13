@@ -4693,14 +4693,14 @@ const char *const TB_TITLES[TB_COUNT] = {"Attacks (A / X)", "Evade (B)", "Guard 
                                          "L and R in menus", "D-pad in menus", "Hunter Arts with a controller",
                                          "Long press hides the controls", "Slide between buttons: both pressed",
                                          "Camera on the right half only", "Map button", "Weapon tree button", "Hunter Arts buttons", "Auto-run button",
-                                         "Item wheel", "Use the item picked on the wheel"};
+                                         "Item wheel", "Use the item picked on the wheel", "Hide the game's Hunter Arts panel"};
 const char *const TB_KEYS[TB_COUNT] = {"ShowAttacks", "ShowDodge", "ShowGuard", "ShowSheathe", "ShowPlus", "ShowMinus", "ShowDpad",
                                        "ShowL", "ShowZL", "ShowZR", "ShowL3", "ShowR3", "ShowStick", "ShowRanged", "ShowFire",
                                        "ShowSecond", "ShowAim", "ShowRangedSpecial", "ShowAmmo", "ShowItemArrows", "ShowMenuZL",
                                        "ShowMenuZR", "ShowMenuPad", "StickRun", "GuardSlide", "ShowLockOn", "FloatingStick",
                                        "ShowMenuLR", "DpadInMenus", "ArtsWithController", "HoldToHide", "SlideBoth",
                                        "CameraRightHalf", "ShowMapButton", "ShowWeaponTree", "ShowArtButtons", "AutoRunButton",
-                                       "ItemWheel", "ItemWheelUse"};
+                                       "ItemWheel", "ItemWheelUse", "HideArtsPanel"};
 // (their rows' order: each way of a button by it - keeping the guard by Guard, the run and the floating stick by the stick,
 // the D-pad in menus by the D-pad -, the menu pad before the tabs that go with it; the Hunter Arts' taps with a controller
 // last, a controller's way. The floating stick and the Arts' taps have rows of their own elsewhere: tb_elsewhere)
@@ -4708,9 +4708,9 @@ const int TB_ORDER[TB_COUNT] = {TB_ATTACKS, TB_DODGE, TB_GUARD, TB_GUARD_SLIDE, 
                                 TB_DPAD_MENUS, TB_L, TB_ZL, TB_LOCKON, TB_MAP_BUTTON, TB_WEAPON_TREE, TB_ZR, TB_L3, TB_R3, TB_STICK,
                                 TB_FLOAT_STICK, TB_STICK_RUN, TB_RUN_BUTTON,
                                 TB_RANGED, TB_FIRE, TB_SECOND, TB_AIM, TB_RSPECIAL, TB_AMMO, TB_ITEM_ARROWS, TB_MENU_PAD, TB_MENU_LR,
-                                TB_MENU_ZL, TB_MENU_ZR, TB_ART_BUTTONS, TB_ITEM_WHEEL, TB_WHEEL_USE, TB_ARTS_PAD, TB_HOLD_HIDE,
+                                TB_MENU_ZL, TB_MENU_ZR, TB_ART_BUTTONS, TB_HIDE_ARTS_HUD, TB_ITEM_WHEEL, TB_WHEEL_USE, TB_ARTS_PAD, TB_HOLD_HIDE,
                                 TB_CAM_RIGHT};
-static_assert(TB_COUNT == 39, "TB_ORDER: a place for each of the touch settings");
+static_assert(TB_COUNT == 40, "TB_ORDER: a place for each of the touch settings");
 int s_combo;  // the combined button being edited
 // (S2) Combined button k in the lists: the first six always, then each one used (its buttons, its controller button or
 // key) and the one after the last used, up to TOUCH_COMBOS: the rest start empty and out of the way
@@ -5396,8 +5396,10 @@ struct PhoneHelp {
 const PhoneHelp PHONE_HELP[] = {
     {"AutoRunButton", "With Run with the stick on: its small circle with a padlock shown as a button of its own whenever you can run, above the stick or where you put it in Customize controls and HUD. A tap and the hunter runs forward by itself, steered with the camera; another tap, the stick, drawing the weapon or a menu end it.",
      "Con Correr con la palanca activado: su circulito con candado se ve como un botón propio siempre que puedas correr, arriba de la palanca o donde lo pongas en Personalizar controles y HUD. Un toque y el cazador corre solo hacia adelante, guiado con la cámara; otro toque, la palanca, desenvainar o un menú lo terminan."},
-    {"ShowArtButtons", "Buttons of their own for your Hunter Arts in a quest (1, 2, 3, as many as you have): a tap performs that art as a tap on its row of the HUD's panel does, with the controls of your Control Type. The ring round each one is its gauge; lit gold, the art is ready. Move them or make them bigger in Customize controls and HUD.",
-     "Botones propios para tus Artes de caza en una misión (1, 2, 3, tantos como tengas): un toque hace esa arte como un toque en su fila del panel del HUD, con los controles de tu Tipo de control. El anillo de cada uno es su indicador; dorado y brillante, el arte está lista. Muévelos o agrándalos en Personalizar controles y HUD."},
+    {"ShowArtButtons", "Buttons of their own for your Hunter Arts in a quest (1, 2, 3, as many as you have): a tap performs that art as a tap on its row of the HUD's panel does, with the controls of your Control Type. A ring round each one fills with its charge; until it is full the button is faded and does nothing, and when the art is ready the ring turns green and the button works. Move them or make them bigger in Customize controls and HUD.",
+     "Botones propios para tus Artes de caza en una misión (1, 2, 3, tantos como tengas): un toque hace esa arte como un toque en su fila del panel del HUD, con los controles de tu Tipo de control. Un anillo alrededor de cada uno se llena con su carga; hasta que se llena el botón está atenuado y no hace nada, y cuando el arte está lista el anillo se pone verde y el botón funciona. Muévelos o agrándalos en Personalizar controles y HUD."},
+    {"HideArtsPanel", "With the Hunter Arts buttons on: the game's own panel of Hunter Arts off the screen, for a cleaner view while you use the buttons (their rings show each art's charge). Off: the panel stays.",
+     "Con los botones de Artes de caza activados: el panel de Artes de caza del juego desaparece de la pantalla, para una vista más limpia mientras usas los botones (sus anillos muestran la carga de cada arte). Apagado: el panel queda."},
     {"ShowWeaponTree", "The port's own button, in the Smithy while it shows a weapon (Forge, Upgrade): a tap opens that weapon's tree, with what you have and wear, the weapons before it and the next ones as ?. The right stick's click opens it too; off, the click is the game's (and a mod's). Move it or make it bigger with Customize controls and HUD.",
      "Un botón propio del port, en la herrería mientras muestra un arma (Forjar, Mejorar): un toque abre el árbol de esa arma, con las que tienes y la equipada, las anteriores y las siguientes como ?. El clic de la palanca derecha también lo abre; apagado, el clic queda para el juego (y sus mods). Muévelo o agrándalo con Personalizar controles y HUD."},  // (1.0.2)
     {"RenderScale", "The size of the 3D picture against the screen's. Lower runs faster and looks softer.",

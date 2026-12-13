@@ -1464,6 +1464,7 @@ static inline const char *settings_text(int language, const char *english) {
         {"A name of your own for this profile, shown in the list (Bow, Lance, Emulator...).",
          "Un nombre tuyo para este perfil, que se ve en la lista (Arco, Lanza, Emulador...)."},
         {"Hunter Arts buttons", "Botones de Artes de caza"},
+        {"Hide the game's Hunter Arts panel", "Ocultar el panel de Artes de caza del juego"},  // (1.2: HideArtsPanel)
         {"Item wheel", "Rueda de objetos"},  // (1.2: runtime/item_wheel.h)
         {"Use the item picked on the wheel", "Usar el objeto elegido en la rueda"},
         {"Item wheel: controller button", "Rueda de objetos: botón del mando"},
