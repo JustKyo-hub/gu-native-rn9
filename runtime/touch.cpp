@@ -104,6 +104,7 @@ const char *host_input_real_pad_name(void);  // (runtime/host_input.c: the contr
 #include "textinput.h"
 #include "touch.h"
 #include "weapon_tree.h"  // (1.0.2: the Smithy's weapon tree, its button)
+#include "item_wheel.h"   // (1.2: the item wheel, its button and the long press on the item bar)
 
 volatile int g_touch_hud;
 // (runtime/hud_parts.h: the HUD's parts in both arrangements, for the render thread; sizes and opacities start at 1, so
@@ -163,16 +164,17 @@ enum Ctl {
     C_TREE,              // (1.0.2: the Smithy's weapon tree, runtime/weapon_tree.h; last, so the layouts' bits stay)
     C_CHAT,              // (1.0.2: the chat's button, drawn and tapped by the chat: chat_port.cpp, at this place and size)
     C_ART1, C_ART2, C_ART3,  // (1.1, A13: the Hunter Arts' own buttons, [Touch] ShowArtButtons; last, so the bits stay)
+    C_WHEEL,             // (1.2: the item wheel's button, [Touch] ItemWheel: runtime/item_wheel.h; last, so the bits stay)
     C_COUNT
 };
 const int C_LAID = C_STICK + 1;
 bool is_art(int i) { return i >= C_ART1 && i <= C_ART3; }
 // The controls the editor places, kept in touch_layout.txt by their keys: those up to the stick, and the weapon tree's
 // button (1.0.2: last in the list, so the layouts' bits of the others stay)
-bool laid(int i) { return (i >= 0 && i < C_LAID) || i == C_TREE || i == C_CHAT || is_art(i); }
+bool laid(int i) { return (i >= 0 && i < C_LAID) || i == C_TREE || i == C_CHAT || is_art(i) || i == C_WHEEL; }
 enum Icon { I_ATTACK, I_DODGE, I_SHIELD, I_BURST, I_TARGET_SELECT, I_CAMERA, I_MENU, I_MAP, I_GEAR, I_SHEATHE, I_RUN, I_STICK, I_DPAD,
             I_LETTER, I_MINUS, I_COMBO, I_SHOT, I_BOW, I_RELOAD, I_SCOPE, I_CROUCH, I_COATING, I_MELEE, I_GATHER, I_UP, I_DOWN,
-            I_LEFT, I_RIGHT, I_LOCKON, I_MAPTOG, I_TREE, I_CHAT };
+            I_LEFT, I_RIGHT, I_LOCKON, I_MAPTOG, I_TREE, I_CHAT, I_WHEEL };
 // The menu pad (C_MPAD), in its base's radius: a thumb within MPAD_GRAB is its, before anything else (a tap on its
 // edge is a step that way, never a tab); a direction comes on past MPAD_ON and stays down to MPAD_OFF
 const float MPAD_GRAB = 1.35f, MPAD_ON = .35f, MPAD_OFF = .25f;
@@ -307,6 +309,10 @@ const Def DEFS[C_COUNT] = {
     {"art1", "Hunter Art 1", I_LETTER, "1", 0, true, .72f, .74f, .045f},
     {"art2", "Hunter Art 2", I_LETTER, "2", 0, true, .61f, .74f, .045f},
     {"art3", "Hunter Art 3", I_LETTER, "3", 0, true, .50f, .74f, .045f},
+    // (1.2) the item wheel's button ([Touch] ItemWheel, off): held and slid to an item, or tapped and an item tapped
+    // (runtime/item_wheel.h). This place only marks it as not placed by the player: it then follows the item bar, left of
+    // its left arrow (wheel_follow), as the arrows do; the editor moves it as the other controls
+    {"item_wheel", "Item wheel", I_WHEEL, "", 0, false, .54f, .09f, .05f},
 };
 // which layout a control belongs to: the hunt's (the pill, B, the map, the stick), the menus' (the d-pad, the diamond,
 // Minus), or both
@@ -359,6 +365,7 @@ int show_setting(int i) {  // the [Touch] Show* a control follows (the settings 
     case C_MAPTOG: return TB_MAP_BUTTON;
     case C_TREE: return TB_WEAPON_TREE;
     case C_ART1: case C_ART2: case C_ART3: return TB_ART_BUTTONS;
+    case C_WHEEL: return TB_ITEM_WHEEL;
     default: return -1;
     }
 }
@@ -395,6 +402,9 @@ bool map_here(bool menu) {
 std::atomic<int> g_art_rows{0};    // (touch_input: the rows the arts' panel showed lately in this quest, 0 not known)
 std::atomic<bool> g_prowler_now;   // (touch_input: the player is a Prowler)
 std::atomic<int> g_weapon_now{-1}; // (touch_input: the weapon in hand, the game's number, -1 none: its pictures, 1.1 A7)
+// (1.2) the item wheel's button: while the hunter's item bar is there (a quest, a hunter: runtime/item_wheel.h), outside
+// the game's menus
+bool wheel_here(bool menu) { return !menu && item_wheel_available(); }
 bool arts_here(int i, bool menu) {
     if (menu || !config_live_touch_show(TB_ART_BUTTONS) || !g_in_quest.load() || g_prowler_now.load()) return false;
     int n = g_art_rows.load();
@@ -404,7 +414,8 @@ bool arts_here(int i, bool menu) {
 // to the settings ([Touch] Show* hide the port's own layout's, in the settings: its editor has no Hide for those)
 bool hideable(int i) {
     return g_kind.load() == KIND_EMU && i != C_SETTINGS &&
-           (emu_ctl(i) || i == C_STICK || i == C_LOCKON || i == C_MAPTOG || i == C_TREE || is_combo(i) || is_art(i));
+           (emu_ctl(i) || i == C_STICK || i == C_LOCKON || i == C_MAPTOG || i == C_TREE || is_combo(i) || is_art(i) ||
+            i == C_WHEEL);
 }
 // The emulator-style layout: its own buttons, the stick, the settings and Lock-on buttons, the combined buttons, each but
 // the settings button unless its editor hid it; in a menu of the game's nothing changes (its d-pad is always there: no
@@ -427,6 +438,7 @@ bool in_mode(int i, bool menu) {
     if (i == C_CHAT) return false;  // (the chat draws it and takes its finger: chat_port.cpp, at its place - touch_chat_place)
     if (i == C_TREE) return tree_here();
     if (is_art(i)) return arts_here(i, menu) && !(g_kind.load() == KIND_EMU && (g_off[i >> 6].load() >> (i & 63) & 1));
+    if (i == C_WHEEL) return wheel_here(menu) && !(g_kind.load() == KIND_EMU && (g_off[i >> 6].load() >> (i & 63) & 1));
     if (g_kind.load() == KIND_EMU) return emu_mode(i, menu);
     if (emu_ctl(i)) return false;  // (the emulator-style layout's alone)
     // (the run button: with StickRun Off, in a hunt and in towns, either layout, never in a menu - R turns its pages;
@@ -463,6 +475,7 @@ bool in_editor(int i) {
     if (i == C_TREE) return config_live_touch_show(TB_WEAPON_TREE) != 0;  // (1.0.2: placed in either layout's editor)
     if (i == C_CHAT) return chat_bubble_on();  // (1.0.2: the chat's button, while Chat > Options > Chat button is on)
     if (is_art(i)) return config_live_touch_show(TB_ART_BUTTONS) != 0;  // (1.1: either layout's editor)
+    if (i == C_WHEEL) return config_live_touch_show(TB_ITEM_WHEEL) != 0;  // (1.2: either layout's editor)
     if (g_kind.load() == KIND_EMU) {  // (the emulator-style layout's: the hidden ones too, faded, for its Show)
         if (emu_ctl(i) || i == C_STICK || i == C_SETTINGS) return true;
         if (i == C_ITEML || i == C_ITEMR) return config_live_touch_show(TB_ITEM_ARROWS) != 0;
@@ -1019,6 +1032,11 @@ Geo arrow_follow(const Layout &l, int i, float w, float h);
 Geo place(const Layout &l, int i, float w, float h) {
     const Def &d = DEFS[i];
     if ((i == C_ITEML || i == C_ITEMR) && !arrow_placed(l, i)) return arrow_follow(l, i, w, h);
+    if (i == C_WHEEL && !arrow_placed(l, i)) {  // (1.2: not placed: left of the item bar's left arrow, wherever the bar is)
+        Geo a = arrow_follow(l, C_ITEML, w, h);
+        float r = d.r * l.scale[i] * h;
+        return {ImVec2(std::max(r, a.c.x - a.r - r * 1.35f), a.c.y), r};
+    }
     if (i == C_RUNLOCK && !arrow_placed(l, i)) {  // (not placed: above the stick, with it)
         Geo s = place(l, C_STICK, w, h);
         return {lock_spot(s.c.x, s.c.y, s.r, h), LOCK_R * s.r * l.scale[i]};
@@ -2901,7 +2919,8 @@ void edit_event(State &s, const SDL_Event *e, float x, float y) {
         } else if (f->ctl >= ZONE_SEL) {
             part_move(s, f->ctl - ZONE_SEL, dx, dy);
         } else if (f->ctl >= 0) {
-            if ((f->ctl == C_ITEML || f->ctl == C_ITEMR || f->ctl == C_RUNLOCK) && !arrow_placed(s.layout, f->ctl)) pin_arrow(s, f->ctl);
+            if ((f->ctl == C_ITEML || f->ctl == C_ITEMR || f->ctl == C_RUNLOCK || f->ctl == C_WHEEL) && !arrow_placed(s.layout, f->ctl))
+                pin_arrow(s, f->ctl);
             bool member = of_mpad(f->ctl) && f->ctl != C_MPAD;  // (1.1, A6: its offset from the pad, right and up)
             s.layout.x[f->ctl] += (DEFS[f->ctl].right && !member ? -dx : dx) / s.h;
             s.layout.y[f->ctl] -= dy / s.h;
@@ -3311,6 +3330,9 @@ extern "C" bool touch_event(const SDL_Event *e) {
             if (c == C_MAPTOG) map_toggle(s);
             if (c == C_TREE) g_tree_tap = true, f->done = true;  // (1.0.2: the tree opens once the lock is let go)
             if (is_art(c)) art_tap(s, c - C_ART1, now);  // (1.1, A13: as a tap on its row of the HUD's panel)
+            // (1.2: the item wheel opens under this finger, which is its own from here: slid and let go picks; its lift
+            // comes back here and presses nothing)
+            if (c == C_WHEEL) item_wheel_open_drag(e->tfinger.fingerID, x / s.w, y / s.h), f->done = true;
             // (a button a tap holds down, Layout.hold: this tap holds it, what it presses now staying pressed after the
             // finger lifts, lit; the next tap lets it go, and presses nothing more)
             if ((s.layout.hold >> c & 1) && holdable(c)) {
@@ -3750,7 +3772,14 @@ extern "C" void touch_input(bool pad_connected, bool typing, uint64_t *buttons, 
     // A long press on the item bar holds it open, its neighbouring items shown as while L is held, with nothing pressed
     // (L would turn the camera): a swipe meanwhile turns it, lifting closes it and uses no item (#109, as the MH4U port's)
     for (Finger &f : s.f)
-        if (f.kind == F_ITEM && !f.done && !f.moved && !s.bar_open && now - f.t0 > BAR_HOLD && !s.menu) {
+        if (f.kind == F_ITEM && !f.done && !f.moved && !s.bar_open && now - f.t0 > BAR_HOLD && !s.menu && item_wheel_available()) {
+            // (1.2: with the item wheel on, the long press opens it instead, its finger slid to an item and let go: the
+            // item picked; its lift comes back here, as done: no item used)
+            item_wheel_open_drag(f.id, f.x / s.w, f.y / s.h);
+            f.done = true;
+            tap_due();
+            if (dbg) rt_logf("[touch] item bar held: the item wheel\n");
+        } else if (f.kind == F_ITEM && !f.done && !f.moved && !s.bar_open && now - f.t0 > BAR_HOLD && !s.menu) {
             s.bar_open = true, s.bar_finger = f.id;
             tap_due();
             if (dbg) rt_logf("[touch] item bar held open\n");
@@ -4734,6 +4763,18 @@ void icon(ImDrawList *dl, Icon ic, ImVec2 c, float r, ImU32 col, ImU32 deep) {
         dl->AddRectFilled(a, b, col, .22f * s);
         dl->AddTriangleFilled(P(c, s, -.3f, .28f), P(c, s, -.46f, .66f), P(c, s, .02f, .28f), col);
         for (int i = -1; i <= 1; i++) dl->AddCircleFilled(P(c, s, i * .3f, -.06f), .09f * s, IM_COL32(28, 20, 15, 255), 10);
+        break;
+    }
+    case I_WHEEL: {  // (1.2) the item wheel: a ring of eight places round a pouch's flask, one lit (the other ports' the same)
+        for (int i = 0; i < 8; i++) {
+            float a = -PI * .5f + i * PI * .25f;
+            ImVec2 p(c.x + cosf(a) * .62f * s, c.y + sinf(a) * .62f * s);
+            if (i == 0) dl->AddCircleFilled(p, .17f * s, col, 12);
+            else dl->AddCircle(p, .13f * s, col, 10, .07f * s);
+        }
+        dl->AddCircleFilled(P(c, s, 0, .08f), .2f * s, col, 14);
+        dl->AddRectFilled(P(c, s, -.07f, -.22f), P(c, s, .07f, -.06f), col);
+        dl->AddRectFilled(P(c, s, -.12f, -.28f), P(c, s, .12f, -.2f), col, .03f * s);
         break;
     }
     case I_TREE: {  // (1.0.2) the weapon tree: a trunk and three branches, a node at each end (the MH4U port's the same)

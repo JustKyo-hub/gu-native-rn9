@@ -51,6 +51,7 @@
 #include "textinput.h"
 #include "touch.h"
 #include "weapon_tree.h"
+#include "item_wheel.h"
 #ifdef __ANDROID__
 #include <jni.h>
 static void report_soon(void);  // (the input report: a device came or went)
@@ -83,6 +84,7 @@ static const int bind_buttons[BINDS] = {
     [BIND_COMBO1] = -3, [BIND_COMBO2] = -3, [BIND_COMBO3] = -3, [BIND_COMBO4] = -3, [BIND_COMBO5] = -3, [BIND_COMBO6] = -3,
     [BIND_COMBO7] = -3, [BIND_COMBO8] = -3, [BIND_COMBO9] = -3, [BIND_COMBO10] = -3, [BIND_COMBO11] = -3,
     [BIND_COMBO12] = -3, [BIND_COMBO13] = -3, [BIND_COMBO14] = -3, [BIND_COMBO15] = -3,
+    [BIND_ITEM_WHEEL] = -4,  // (1.2: held, the item wheel: runtime/item_wheel.h)
 };
 static uint32_t mouse_held;  // the mouse buttons held (bit: SDL_BUTTON_*), while captured
 // (the game's menus: the buttons pressed while a menu had the mouse, or held as one took it, are the menu's until let
@@ -1156,6 +1158,7 @@ void host_input_event(const SDL_Event *e) {
     if (e->type == SDL_EVENT_FINGER_DOWN || e->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
         settings_panel_credits_tap();  // (the credits shown at the start close at a tap: runtime/settings_panel.cpp)
     if (weapon_tree_event(e)) return;  // (1.0.2: the Smithy's weapon tree open: Back, Esc, the fingers, the mouse)
+    if (item_wheel_event(e)) return;   // (1.2: the item wheel open: its fingers, the mouse, Esc and Back)
     if (touch_event(e)) return;  // (fingers: the touch controls, or the settings menu's mouse: runtime/touch.cpp)
     if (overlay_event(e)) return;  // (Forge's menu open: keyboard and mouse are its)
 #ifndef __ANDROID__
@@ -1773,6 +1776,7 @@ void host_input_update(void) {
     mouse_update(&rx, &ry);
 
     uint64_t before_pad = b;  // (what the controller adds: an editor's B and +, below)
+    bool wheel_pad = false;   // (1.2: the item wheel's controller button held)
     uint64_t pad_plain = 0;   // (...and what it would add without the combined buttons: the settings menu's, below)
     if (pad) {
         // combined buttons on the controller's own ([Touch] Combo*Pad): that button is theirs now, not what it was.
@@ -1795,6 +1799,20 @@ void host_input_update(void) {
                 held = SDL_GetGamepadButton(pad, PAD_OF[on]);
             }
             if (held) b |= combo;
+        }
+        // (1.2) the item wheel's button ([Touch] ItemWheelPad), with the wheel on: held, it opens the wheel; it is the
+        // wheel's then, not the game's, as a combined button's
+        int wp = item_wheel_on() ? config_live_item_wheel_pad() : PADB_NONE;
+        if (wp > PADB_NONE && wp < PADB_COUNT) {
+            if (wp >= PADB_RAW0) {
+                wheel_pad = joy && SDL_GetJoystickButton(joy, wp - PADB_RAW0);
+            } else if (wp == PADB_ZL || wp == PADB_ZR) {
+                taken |= wp == PADB_ZL ? TAKEN_ZL : TAKEN_ZR;
+                wheel_pad = SDL_GetGamepadAxis(pad, wp == PADB_ZL ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16384;
+            } else {
+                taken |= 1ull << PAD_OF[wp];
+                wheel_pad = SDL_GetGamepadButton(pad, PAD_OF[wp]);
+            }
         }
         static const struct { SDL_GamepadButton sdl; int btn; } pad_buttons[] = {
             {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, BTN_L}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, BTN_R},
@@ -1923,6 +1941,14 @@ void host_input_update(void) {
     if (!overlay_menu_open()) {
         b = weapon_tree_buttons(b, lx, ly);
         if (weapon_tree_is_open()) lx = ly = rx = ry = 0, mouse_moved = false;
+    }
+    // (1.2) the item wheel (runtime/item_wheel.h): its key or its controller button held opens it, the mouse or the right
+    // stick points, letting go picks; while it is open L, R, B and the d-pad's sides are its own. And the item picked used
+    {  // (a menu of the port's or the weapon tree open: held is nothing, and the wheel closes - item_wheel_input)
+        bool free = !overlay_menu_open() && !weapon_tree_is_open();
+        bool wheel_key = free && item_wheel_on() && bind_held(BIND_ITEM_WHEEL, false);
+        item_wheel_input(wheel_key || (free && wheel_pad), wheel_key && !wheel_pad, &b, &rx, &ry);
+        if (item_wheel_is_open()) mouse_moved = false;
     }
     b |= touch_lock_buttons(b, mouse_moved || (int64_t)rx * rx + (int64_t)ry * ry > 12000LL * 12000);  // (round: as the game's)
     // (with the lock-on on, a bowgun's shot is aimed first, whatever fires it: runtime/touch.cpp; standing still, no stick
