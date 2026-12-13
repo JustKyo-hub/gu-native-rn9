@@ -401,12 +401,15 @@ int config_lowend_scale(const Config *c, int mode);
 
 void config_load(void);  // before the window and the guest start
 void config_path(char *buf, size_t size);  // the settings file (MHGU_CONFIG, else mhgurecomp.ini)
-// (v11, B8: the suggestion "Extended heat limits") the heat limit, in heat_limit.txt beside the settings file ("high";
-// anything else or none: normal), a file of its own because the app's Java side writes it too (the builder's screen) and
-// reads it (BuilderService's heat rule, HeatLimit.java). High, a device with a fan: the game keeps the frames before the
-// heat (platform.h perf_set_high_heat) and the phone build allows more heat. Off as the app comes
-int config_heat_high(void);
-int config_heat_high_store(int high);  // 0 when it can't be written
+// (v11, B8: the suggestion "Extended heat limits"; 1.2: No limit) the heat limit, in heat_limit.txt beside the settings
+// file ("high", "none"; anything else or no file: normal), a file of its own because the app's Java side writes it too (the
+// builder's screen) and reads it (BuilderService's heat rule, HeatLimit.java). High, a device with a fan: the game keeps
+// the frames before the heat (platform.h perf_set_heat_limit) and the phone build allows more heat. None (No limit, the
+// player's own risk): the game eases off for no heat of ours and the phone build neither slows down nor pauses for it;
+// Android's and the maker's own slowing down stays. Normal as the app comes
+enum { HEAT_NORMAL = 0, HEAT_HIGH = 1, HEAT_NONE = 2 };
+int config_heat_limit(void);
+int config_heat_limit_store(int level);  // 0 when it can't be written
 
 // The settings of the file, one row each (config.c g_settings): what reads, writes and checks them, and what the
 // settings menu (settings_panel.cpp) marks as needing a restart. Quest<number> entries ([Monster HP]) are apart: hp.quest.

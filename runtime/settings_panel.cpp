@@ -83,6 +83,7 @@ struct Row {
     std::string who;                       // (a note) a chat line's sender, over its text; who_mine: this player's
     bool who_mine = false;
     unsigned who_ink = 0;                  // (1.0.2) the sender's own colour (chat::name_ink); 0: the theme's
+    unsigned ink = 0;                      // (1.2, a note) its own colour (No limit's red); 0: the theme's
     std::function<void(float)> slide;      // (1.0.2, the phone) a number with a bar under it, progress its fill: a tap or
                                            // a drag on the bar sets it there (0 to 1), as - and + step it
     bool menu = false;                     // Confirm opens a dropdown of its choices
@@ -3215,37 +3216,52 @@ void rows_graphics_20(std::vector<Row> &r) {
 }
 void reset_graphics_20() { s.draft.fps = config_defaults().fps; }
 MENU_ENTRY("graphics", 20, rows_graphics_20, reset_graphics_20);
-// (v11, B8: the suggestion "Extended heat limits"; the MH4U port's the same row and texts) Heat limit, by the frame rate:
-// Normal as it comes; High for a device with a fan (a gaming handheld), with its warning. heat_limit.txt (config.h
-// config_heat_high), written at once (the builder's screen writes it too): the game keeps the frames before the heat
-// (platform.h perf_set_high_heat) and the phone build allows more heat (the app's BuilderService, HeatLimit.java)
+// (v11, B8: the suggestion "Extended heat limits"; 1.2: No limit, the owner's "the one who wants it turns it on, and the
+// device's heat is their own business"; the MH4U port's the same row and texts) Heat limit, by the frame rate: Normal as it
+// comes; High for a device with a fan (a gaming handheld), with its warning; No limit, with its warning in red.
+// heat_limit.txt (config.h config_heat_limit), written at once (the builder's screen writes it too): the game keeps the
+// frames before the heat (platform.h perf_set_heat_limit) and the phone build allows more heat, or eases off for none
+// (the app's BuilderService, HeatLimit.java). Android's and the maker's own slowing down stays: the help says so.
 #ifdef __ANDROID__
-int s_heat_high = -1;  // (the file as last read or written: -1 not read yet)
+int s_heat_limit = -1;  // (the file as last read or written: -1 not read yet)
 void rows_graphics_22(std::vector<Row> &r) {
-    if (s_heat_high < 0) s_heat_high = config_heat_high();
-    add_choice(r, "heat", en_es("Heat limit", "Límite de calor"), s_heat_high,
-               {en_es("Normal", "Normal"), en_es("High (fan)", "Alto (ventilador)")}, [](int v) {
-                   if (config_heat_high_store(v == 1)) s_heat_high = v == 1, perf_set_high_heat(s_heat_high);
+    const ImU32 RISK_RED = IM_COL32(255, 72, 60, 255);  // (1.2) No limit's warning: red in every theme
+    if (s_heat_limit < 0) s_heat_limit = config_heat_limit();
+    add_choice(r, "heat", en_es("Heat limit", "Límite de calor"), s_heat_limit,
+               {en_es("Normal", "Normal"), en_es("High (fan)", "Alto (ventilador)"), en_es("No limit", "Sin límite")},
+               [](int v) {
+                   if (config_heat_limit_store(v)) s_heat_limit = v, perf_set_heat_limit(s_heat_limit);
                });
     r.back().title = en_es("Heat limit", "Límite de calor");
-    r.back().warn = s_heat_high == 1;
+    r.back().warn = s_heat_limit != HEAT_NORMAL;
     r.back().help = en_es(
         "How much heat the game and the code library's build allow before they ease off. Normal, as it comes: for phones. "
         "High: only for devices with a fan, such as gaming handhelds. The game keeps the frames before the heat (no "
         "power-saving cores, the clocks raised sooner), and the build keeps all its compilers while the device is only warm "
-        "and pauses with the battery at 52 \xC2\xB0" "C instead of 47 \xC2\xB0" "C. It applies at once. The builder's screen "
-        "has the same switch.",
+        "and pauses with the battery at 52 \xC2\xB0" "C instead of 47 \xC2\xB0" "C. No limit, at your own risk: the app "
+        "eases off for no heat at all. The game raises the clocks sooner still, and the build uses all its compilers and "
+        "never pauses for the battery's heat. Android and the device's maker slow a device that gets too hot down on their "
+        "own whatever this says: that can't be turned off from the app. It applies at once. The builder's screen has the "
+        "same switch.",
         "Cuánto calor aceptan el juego y la creación de la librería de código antes de aflojar. Normal, como viene: para "
         "teléfonos. Alto: solo para equipos con ventilador, como las consolas portátiles. El juego pone los cuadros antes que "
         "el calor (sin núcleos de ahorro, los relojes suben antes), y la creación sigue con todos sus compiladores mientras "
-        "el equipo solo está tibio y se pausa con la batería a 52 \xC2\xB0" "C en vez de 47 \xC2\xB0" "C. Se aplica al "
-        "momento. La pantalla de creación tiene el mismo interruptor.");
-    if (s_heat_high == 1)
+        "el equipo solo está tibio y se pausa con la batería a 52 \xC2\xB0" "C en vez de 47 \xC2\xB0" "C. Sin límite, bajo "
+        "tu riesgo: la app no afloja nada por el calor. El juego sube los relojes todavía antes, y la creación usa todos sus "
+        "compiladores y nunca se pausa por el calor de la batería. Android y el fabricante frenan por su cuenta un equipo que "
+        "se calienta demasiado, diga lo que diga esto: eso no se puede quitar desde la app. Se aplica al momento. La "
+        "pantalla de creación tiene el mismo interruptor.");
+    if (s_heat_limit == HEAT_HIGH)
         note(r, "heat.risk", en_es("Only with a fan. On a phone without one it can get too hot and drain the battery faster; at your own risk.",
                                    "Solo con ventilador. En un teléfono sin uno puede calentarse demasiado y gastar la batería más rápido; bajo tu responsabilidad."));
+    else if (s_heat_limit == HEAT_NONE) {
+        note(r, "heat.none", en_es("No limit, at your own risk: neither the game nor the build eases off for the heat. The device can get very hot and use much more battery. Android and the maker still slow it down on their own when it gets too hot: that can't be turned off here.",
+                                   "Sin límite, bajo tu riesgo: ni el juego ni la creación aflojan por el calor. El equipo puede calentarse mucho y gastar mucha más batería. Android y el fabricante igual lo frenan por su cuenta si se calienta demasiado: eso no se puede quitar desde acá."));
+        r.back().ink = RISK_RED;
+    }
 }
 void reset_graphics_22() {
-    if (config_heat_high_store(0)) s_heat_high = 0, perf_set_high_heat(0);
+    if (config_heat_limit_store(HEAT_NORMAL)) s_heat_limit = HEAT_NORMAL, perf_set_heat_limit(HEAT_NORMAL);
 }
 MENU_ENTRY("graphics", 22, rows_graphics_22, reset_graphics_22);
 #endif
@@ -5898,16 +5914,17 @@ void draw_rows(std::vector<Row> &rows, bool list = false) {
                 w->DrawList->AddRect(a, b, fade(theme().accent, .55f), round, 0, std::max(1.f, s.m.line * .5f));
             }
             diamond(w->DrawList, ImVec2(p.x + font * .6f, p.y + top + (who ? who * .55f : size * .55f)), size * .18f,
-                    r.warn ? theme().warn : theme().accent);
+                    r.ink ? (ImU32)r.ink : r.warn ? theme().warn : theme().accent);
             if (who)
                 shadow_text(w->DrawList, who, ImVec2(p.x + indent, p.y + top),
                             r.who_mine ? theme().text_dim : r.who_ink ? (ImU32)r.who_ink : theme().accent, r.who.c_str());
             if (strip)
-                shadow_text(w->DrawList, size, ImVec2(p.x + indent, p.y + top + who), r.warn ? theme().warn : theme().text,
-                            r.title.c_str(), wrap);
+                shadow_text(w->DrawList, size, ImVec2(p.x + indent, p.y + top + who),
+                            r.ink ? (ImU32)r.ink : r.warn ? theme().warn : theme().text, r.title.c_str(), wrap);
             else
                 w->DrawList->AddText(ImGui::GetFont(), size, ImVec2(p.x + indent, p.y + top + who),
-                                     r.warn ? theme().warn : r.who.empty() && !r.bright ? theme().text_dim : theme().text,
+                                     r.ink ? (ImU32)r.ink : r.warn ? theme().warn
+                                     : r.who.empty() && !r.bright ? theme().text_dim : theme().text,
                                      r.title.c_str(), nullptr, wrap);
             continue;
         }

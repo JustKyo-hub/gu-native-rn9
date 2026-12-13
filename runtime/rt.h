@@ -95,8 +95,9 @@ uint32_t dispatch_function_at(uint32_t addr, uint32_t *next);
 // From now on run the function at entry (its code: [entry, end)) in the interpreter, which reads the code in guest
 // memory: for code changed while the game runs (cheats, runtime/cheats.c), which the recompiled function would not
 // see. Calls that are already running finish in the recompiled code. 1: done, 0: it already was, -1: no function
-// there, or too many.
+// there, or the interpreter is full (1.2: 8192 functions; the log says so once). dispatch_interpreted_count: how many.
 int dispatch_interpret(uint32_t entry, uint32_t end);
+int dispatch_interpreted_count(void);
 // A jump to pc, inside a function of the game's code but not at its entry (a mod's or a cheat's code jumping back into
 // code it did not change, a jump table it changed): that function runs in the interpreter from now on (dispatch_interpret),
 // which can start anywhere in it. true: pc is interpreted code now; false: it is in none of the game's functions.
@@ -112,7 +113,8 @@ bool fnhook_set(uint32_t addr, uint32_t detour);
 uint32_t fnhook_get(uint32_t addr);
 void fnhook_call_original(Cpu *c, uint32_t addr);
 bool fnhook_add_trampoline(uint32_t at, uint32_t addr, bool original);  // false: the table is full
-bool fnhook_room(uint32_t addr, bool tramp);  // a hook at addr (with a trampoline) fits in the tables (1024 each)
+bool fnhook_room(uint32_t addr, bool tramp);  // a hook at addr (with a trampoline) fits in the tables (1024 each, and
+                                              // 1.2: the interpreted functions' hooks besides)
 // A hook that writes over a function's first two words in guest memory (Forge's `ldr pc, [pc, #-4]; .word detour`)
 // keeps the words it replaced here (the first time: the originals), so the interpreter runs the function's own code
 // when it is interpreted (dispatch_interpret) and the hook's original calls it. fnhook_entry_word: the kept word at
