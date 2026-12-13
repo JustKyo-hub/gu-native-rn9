@@ -4745,6 +4745,26 @@ std::string pad_button_name(int v);
 void set_combo_pad(int k, int v);
 extern int s_cap_combo;
 extern uint64_t s_cap_t0;
+// (1.2.1) Under Item wheel: its size, and where it opens across and down the game's picture (the editors' stand-in of it
+// does the same: these, for a controller or keys alone). The layout in use's and its profile's, at once
+void wheel_rows(std::vector<Row> &r, bool on) {
+    static const char *const ID[3] = {"wheel.size", "wheel.x", "wheel.y"};
+    static const char *const TITLE[3] = {"Wheel size", "Wheel horizontal position", "Wheel vertical position"};
+    for (int k = 0; k < 3; k++) {
+        add_number(r, ID[k], tr(TITLE[k]), [k]() { return (double)std::lround(touch_item_wheel_get(k) * 100); },
+                   [k](double v) { touch_item_wheel_set(k, (float)(v / 100)); }, k == 0 ? 60 : 0, k == 0 ? 150 : 100, 5, true);
+        char t[16];
+        snprintf(t, sizeof t, "%ld%%", std::lround(touch_item_wheel_get(k) * 100));
+        r.back().value = t;
+        r.back().enabled = on;
+    }
+    r[r.size() - 3].help = xl("The item wheel's size, 60 to 150 %: the ring, its icons, the counts, the page buttons and the name plate. It never leaves the game's picture: where there is no room for the size you ask, it is as large as fits. Customize controls and HUD sizes it too, with its stand-in.",
+                              "El tamaño de la rueda de objetos, de 60 a 150 %: el anillo, los íconos, las cantidades, los botones de página y la placa del nombre. Nunca sale de la imagen del juego: si no hay espacio para el tamaño que pides, queda lo más grande que cabe. También se cambia en Personalizar controles y HUD, con su vista previa.");
+    r[r.size() - 2].help = xl("Where the item wheel opens, across the game's picture: 0 % as far left as it fits whole, 100 % as far right, 50 % the middle. Customize controls and HUD places it too: drag its stand-in.",
+                              "Dónde se abre la rueda de objetos, a lo ancho de la imagen del juego: 0 % lo más a la izquierda que cabe entera, 100 % lo más a la derecha, 50 % el centro. También se ubica en Personalizar controles y HUD: arrastra su vista previa.");
+    r[r.size() - 1].help = xl("Where the item wheel opens, down the game's picture: 0 % as high as it fits whole with its name plate, 100 % as low. The larger the wheel, the less room it has to move. Customize controls and HUD places it too.",
+                              "Dónde se abre la rueda de objetos, a lo alto de la imagen del juego: 0 % lo más arriba que cabe entera con su placa, 100 % lo más abajo. Cuanto más grande es la rueda, menos espacio tiene para moverse. También se ubica en Personalizar controles y HUD.");
+}
 void touch_button_rows(std::vector<Row> &r) {
     Config &c = s.draft;
     bool fingers = touch_rows() && !s_combos_alone;  // (none: the combined buttons alone, for a controller's button or a key)
@@ -4752,6 +4772,8 @@ void touch_button_rows(std::vector<Row> &r) {
         header(r, "tb.head", tr("Buttons on the screen"));
         for (int n = 0; n < TB_COUNT; n++) {
             int i = TB_ORDER[n];
+            if (n > 0 && TB_ORDER[n - 1] == TB_ITEM_WHEEL && !tb_elsewhere(TB_ITEM_WHEEL))  // (1.2.1: under Item wheel)
+                wheel_rows(r, c.touch_show[TB_ITEM_WHEEL] != 0);
             if (tb_elsewhere(i)) continue;  // (a row of its own elsewhere in the menu)
             add_bool(r, ("tb." + std::to_string(i)).c_str(), TB_TITLES[i], &c.touch_show[i], nullptr);
             r.back().key = TB_KEYS[i];
@@ -4777,8 +4799,8 @@ void touch_button_rows(std::vector<Row> &r) {
             if (i == TB_ARTS_PAD)
                 r.back().help = tr("With a controller connected (the touch controls hidden), a tap on a Hunter Art's panel performs it, with what your Control Type uses for it. Off: the panel takes no taps then.");
             if (i == TB_ITEM_WHEEL)  // (1.2: runtime/item_wheel.h; the other ports' the same words)
-                r.back().help = xl("In a quest, your Item Pouch as a ring of eight, page by page as the pouch keeps it: each item always in the same direction, so arranging the pouch arranges the wheel. Hold its button and slide to an item: letting go puts it on the item bar. A tap leaves it open for a tap on an item. A long press on the item bar opens it too. With a keyboard, hold G (Keybinds: Item wheel) and move the mouse; with a controller, hold the button you give it in Controls > Controller and tilt the right stick. Move its button or make it bigger in Customize controls and HUD.",
-                                   "En una misión, tu bolsa de objetos como un anillo de ocho, página por página como la guarda la bolsa: cada objeto siempre en la misma dirección, así que ordenar la bolsa ordena la rueda. Mantén su botón y desliza hasta un objeto: al soltar queda en la barra de objetos. Un toque la deja abierta para tocar un objeto. Mantener la barra de objetos también la abre. Con teclado, mantén G (Asignación de teclas: Rueda de objetos) y mueve el ratón; con mando, mantén el botón que le asignes en Controles > Mando e inclina la palanca derecha. Mueve su botón o agrándalo en Personalizar controles y HUD.");
+                r.back().help = xl("In a quest, your Item Pouch as a ring of eight, page by page as the pouch keeps it: each item always in the same direction, so arranging the pouch arranges the wheel. Hold its button and slide to an item: letting go puts it on the item bar. A tap leaves it open for a tap on an item. A long press on the item bar opens it too. With a keyboard, hold G (Keybinds: Item wheel) and move the mouse; with a controller, hold the button you give it in Controls > Controller and tilt the right stick. In Customize controls and HUD you move its button and choose where the wheel opens and how large it is (Wheel size, below).",
+                                   "En una misión, tu bolsa de objetos como un anillo de ocho, página por página como la guarda la bolsa: cada objeto siempre en la misma dirección, así que ordenar la bolsa ordena la rueda. Mantén su botón y desliza hasta un objeto: al soltar queda en la barra de objetos. Un toque la deja abierta para tocar un objeto. Mantener la barra de objetos también la abre. Con teclado, mantén G (Asignación de teclas: Rueda de objetos) y mueve el ratón; con mando, mantén el botón que le asignes en Controles > Mando e inclina la palanca derecha. En Personalizar controles y HUD mueves su botón y eliges dónde se abre la rueda y su tamaño (Tamaño de la rueda, abajo).");
             if (i == TB_WHEEL_USE)
                 r.back().help = xl("With the item wheel on: the item you pick on it is also used, as a tap on the item bar uses it (Y: with the weapon out, most weapons sheathe it first). Off: it is only put on the bar.",
                                    "Con la rueda de objetos activada: el objeto que elijas en ella también se usa, como lo usa un toque en la barra de objetos (Y: con el arma desenvainada, la mayoría de las armas primero la envainan). Apagado: solo queda en la barra.");
@@ -5057,8 +5079,9 @@ void rows_controls_pad_155(std::vector<Row> &r) {
     Config &c = s.draft;
     if (!touch_rows()) {
         add_bool(r, "wheel.on", "Item wheel", &c.touch_show[TB_ITEM_WHEEL], ini("ItemWheel"));
-        r.back().help = xl("In a quest, your Item Pouch as a ring of eight, page by page as the pouch keeps it: each item always in the same direction, so arranging the pouch arranges the wheel. Hold its button and slide to an item: letting go puts it on the item bar. A tap leaves it open for a tap on an item. A long press on the item bar opens it too. With a keyboard, hold G (Keybinds: Item wheel) and move the mouse; with a controller, hold the button you give it below and tilt the right stick. Move its button or make it bigger in Customize controls and HUD.",
-                           "En una misión, tu bolsa de objetos como un anillo de ocho, página por página como la guarda la bolsa: cada objeto siempre en la misma dirección, así que ordenar la bolsa ordena la rueda. Mantén su botón y desliza hasta un objeto: al soltar queda en la barra de objetos. Un toque la deja abierta para tocar un objeto. Mantener la barra de objetos también la abre. Con teclado, mantén G (Asignación de teclas: Rueda de objetos) y mueve el ratón; con mando, mantén el botón que le asignes abajo e inclina la palanca derecha. Mueve su botón o agrándalo en Personalizar controles y HUD.");
+        r.back().help = xl("In a quest, your Item Pouch as a ring of eight, page by page as the pouch keeps it: each item always in the same direction, so arranging the pouch arranges the wheel. Hold its button and slide to an item: letting go puts it on the item bar. A tap leaves it open for a tap on an item. A long press on the item bar opens it too. With a keyboard, hold G (Keybinds: Item wheel) and move the mouse; with a controller, hold the button you give it below and tilt the right stick. In Customize controls and HUD you choose where the wheel opens and how large it is (Wheel size, below).",
+                           "En una misión, tu bolsa de objetos como un anillo de ocho, página por página como la guarda la bolsa: cada objeto siempre en la misma dirección, así que ordenar la bolsa ordena la rueda. Mantén su botón y desliza hasta un objeto: al soltar queda en la barra de objetos. Un toque la deja abierta para tocar un objeto. Mantener la barra de objetos también la abre. Con teclado, mantén G (Asignación de teclas: Rueda de objetos) y mueve el ratón; con mando, mantén el botón que le asignes abajo e inclina la palanca derecha. En Personalizar controles y HUD eliges dónde se abre la rueda y su tamaño (Tamaño de la rueda, abajo).");
+        wheel_rows(r, c.touch_show[TB_ITEM_WHEEL] != 0);  // (1.2.1)
         add_bool(r, "wheel.use", "Use the item picked on the wheel", &c.touch_show[TB_WHEEL_USE], ini("ItemWheelUse"));
         r.back().help = xl("With the item wheel on: the item you pick on it is also used, as a tap on the item bar uses it (Y: with the weapon out, most weapons sheathe it first). Off: it is only put on the bar.",
                            "Con la rueda de objetos activada: el objeto que elijas en ella también se usa, como lo usa un toque en la barra de objetos (Y: con el arma desenvainada, la mayoría de las armas primero la envainan). Apagado: solo queda en la barra.");

@@ -284,6 +284,10 @@ Converted convert(const std::string &text, Game from, Game to, float aspect, boo
             continue;
         }
         if (key.compare(0, 7, "pc_hud_") == 0) continue;  // (the MHGU port's HUD without the touch controls: its own game's)
+        if (key == "item_wheel_place" || key == "item_wheel_size") {  // (1.2.1: where the item wheel opens on the game's main
+            later.push_back(line);                                   // picture and its size, the same in the four)
+            continue;
+        }
         if (key == "fps_counter" || key == "monster_bars" || key == "quick_items" || key == "item_zone" || key.compare(0, 4, "hud_") == 0) {
             if (ds_both) later.push_back(line);  // (the 3DS ports' own pieces: the same in the three)
             continue;

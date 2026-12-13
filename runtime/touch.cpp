@@ -105,6 +105,7 @@ const char *host_input_real_pad_name(void);  // (runtime/host_input.c: the contr
 #include "touch.h"
 #include "weapon_tree.h"  // (1.0.2: the Smithy's weapon tree, its button)
 #include "item_wheel.h"   // (1.2: the item wheel, its button and the long press on the item bar)
+#include "item_wheel_panel.h"  // (1.2.1: its stand-in in the editors, where it opens and at its size)
 #include "profile_port.h" // (1.2: another port's control profile, converted)
 #include <functional>
 
@@ -622,6 +623,10 @@ struct Layout {
                                              // runtime/hunt_overlay.cpp): their top middle, in the screen's width and
                                              // height (< 0 their own place: the top, under the game's), their size
                                              // (BARS_K_MIN..MAX) (monster_bars in the file)
+    float wheel_x, wheel_y, wheel_k;         // (1.2.1) the item wheel (item_wheel_panel.h State's at_x, at_y, size): where
+                                             // it opens, its middle's way across and down the game's picture (0 to 1; -1
+                                             // -1 its usual place, the middle) and its size (item_wheel_place,
+                                             // item_wheel_size in the file)
     char image[C_COUNT][IMAGE_NAME];         // the player's own picture on a control: a file in the profiles' images
                                              // folder (image <key> <file>); "" none. The stick's: its base. Drawn in
                                              // place of the control's whole look (pic_only)
@@ -693,15 +698,18 @@ Layout defaults(int kind = KIND_OURS) {
         for (HudVals &v : prof) v = hud_default();
     l.kind = kind, l.profile = 1, l.fps_x = l.fps_y = -1.0f;
     l.bars_x = l.bars_y = -1.0f, l.bars_k = 1.0f;
+    l.wheel_x = l.wheel_y = -1.0f, l.wheel_k = 1.0f;
     return l;
 }
 const float BARS_K_MIN = .5f, BARS_K_MAX = 2.0f;  // (MH4U's: half to twice the size they come with)
 std::atomic<float> g_fps_x{-1.0f}, g_fps_y{-1.0f};  // (Layout.fps_x / fps_y, for the game thread: touch_fps_place)
 std::atomic<float> g_bars_x{-1.0f}, g_bars_y{-1.0f}, g_bars_k{1.0f};  // (Layout.bars_*: touch_bars_place)
+std::atomic<float> g_wheel_x{-1.0f}, g_wheel_y{-1.0f}, g_wheel_k{1.0f};  // (1.2.1, Layout.wheel_*: touch_item_wheel_spot)
 void publish_hud(const Layout &l) {  // (to the render thread; the kind and what it hides, the FPS counter's place, to all)
     g_kind = l.kind, g_off[0] = l.off.w[0], g_off[1] = l.off.w[1], g_fps_x = l.fps_x, g_fps_y = l.fps_y;
     for (int k = 0; k < TOUCH_COMBOS; k++) g_combo[k] = config_combo_mask(l.combo[k]);  // (the combined buttons: S2)
     g_bars_x = l.bars_x, g_bars_y = l.bars_y, g_bars_k = l.bars_k;
+    g_wheel_x = l.wheel_x, g_wheel_y = l.wheel_y, g_wheel_k = l.wheel_k;
     for (int p = 0; p < HUD_PROFILES; p++)
         for (int k = 0; k < HP_COUNT; k++) {
             const HudVals &v = l.hud[p][k];
@@ -823,6 +831,15 @@ void parse_layout(const std::string &text, Layout *l, EditPanel *ep) {
             l->bars_k = s >= BARS_K_MIN && s <= BARS_K_MAX ? s : 1.0f;
             continue;
         }
+        if (sscanf(line, "%31s %f %f", key, &x, &y) == 3 && !strcmp(key, "item_wheel_place")) {  // (1.2.1; an older
+            bool ok = x >= 0 && x <= 1 && y >= 0 && y <= 1;                                       // version skips it)
+            l->wheel_x = ok ? x : -1.0f, l->wheel_y = ok ? y : -1.0f;
+            continue;
+        }
+        if (sscanf(line, "%31s %f", key, &x) == 2 && !strcmp(key, "item_wheel_size")) {  // (1.2.1)
+            l->wheel_k = x > 0 ? std::clamp(x, item_wheel::kSizeMin, item_wheel::kSizeMax) : 1.0f;
+            continue;
+        }
         // (a HUD part's line: offset, size, then opacity and hidden, which files older than them lack: hud_<key> dx dy 1
         // with the touch controls, pc_hud_<key> dx dy size without)
         int n = sscanf(line, "%31s %f %f %f %f %d", key, &x, &y, &s, &alpha, &hidden);
@@ -887,6 +904,9 @@ bool save_layout_file(const char *path, const Layout &l, const EditPanel *ep) {
     fprintf(f, "layout_kind %d\nprofile %d\nfps_counter %.4f %.4f\n", l.kind, l.profile, l.fps_x, l.fps_y);
     fprintf(f, "# the monster health bars' top middle (in the screen's width and height; -1 -1 their own place), size\n");
     fprintf(f, "monster_bars %.4f %.4f %.2f\n", l.bars_x, l.bars_y, l.bars_k);
+    fprintf(f, "# (1.2.1) the item wheel: where it opens (its middle's way across and down the game's picture, 0 to 1; -1 -1 "
+               "its usual place, the middle) and its size\nitem_wheel_place %.4f %.4f\nitem_wheel_size %.2f\n", l.wheel_x,
+            l.wheel_y, l.wheel_k);
     fprintf(f, "# controls hidden (emulator-style), held by a tap (hold), with the player's own picture (image <key> <file>;\n"
                "# the stick's knob: image_knob <file>)\n");
     for (int i = 0; i < C_COUNT; i++) {
@@ -2322,8 +2342,9 @@ const int E_ROW2 = E_PROFILES;  // (the second row's first)
 const int SEL_PANEL = -2;  // (s.sel / a finger's ctl: the editor's panel, picked by its title strip)
 const int SEL_FPS = -3;    // (...the FPS counter's plate)
 const int SEL_BARS = -4;   // (...the monster health bars, while [Hunting Aids] MonsterHealthBars is on)
+const int SEL_WHEEL = -5;  // (...the item wheel's stand-in, while [Touch] ItemWheel is on: where it opens, its size; 1.2.1)
 const uint64_t PANEL_REPEAT = 700 * MS;  // (taps on its - or + this close together: one button's, State::rep_btn)
-bool grabbed(int ctl) { return ctl >= 0 || ctl == SEL_PANEL || ctl == SEL_BARS; }  // (a finger's ctl: something it moves)
+bool grabbed(int ctl) { return ctl >= 0 || ctl == SEL_PANEL || ctl == SEL_BARS || ctl == SEL_WHEEL; }  // (a finger's ctl: something it moves)
 void panel_dims(float w, float h, float k, float *pw, float *ph) { *pw = std::min(w * .94f, 1.9f * h) * k, *ph = .28f * h * k; }
 // The panel, its buttons and its title strip (grab: where a finger picks and drags it), on the screen whole; its measure
 // (the screen's height at 100 %, smaller with it). The emulator-style layout has no melee or ranged layout and no
@@ -2430,6 +2451,35 @@ void bars_reset(State &s) {
     publish_hud(s.layout);
 }
 
+// (1.2.1) The item wheel in the editors (the owner's "que se pueda mover donde aparece"), while it is on: a stand-in of its
+// ring where it opens and at its size (item_wheel_panel.h Preview), on the game's picture, dragged to move it and sized as
+// the bars; kept in the layout (its profile's), whole on the picture whatever its size and the window's. The settings'
+// Wheel size is the same size
+bool wheel_edited() { return config_live_touch_show(TB_ITEM_WHEEL) != 0; }
+item_wheel::State wheel_state(const Layout &l, float w, float h) {
+    item_wheel::State ws;
+    const Pic p = picture(w, h);
+    ws.ax = p.x0, ws.ay = p.y0, ws.aw = p.w, ws.ah = p.h;
+    ws.at_x = l.wheel_x, ws.at_y = l.wheel_y, ws.size = l.wheel_k;
+    item_wheel::Place(ws, w, h);
+    return ws;
+}
+void wheel_move(State &s, float dx, float dy) {
+    item_wheel::State ws = wheel_state(s.layout, s.w, s.h);
+    item_wheel::PlaceAt(ws, s.w, s.h, ws.cx + dx, ws.cy + dy);
+    s.layout.wheel_x = ws.at_x, s.layout.wheel_y = ws.at_y;
+    publish_hud(s.layout);
+}
+void wheel_size(State &s, float k) {
+    s.layout.wheel_k = std::clamp(roundf(k * 100.0f) / 100.0f, item_wheel::kSizeMin, item_wheel::kSizeMax);
+    publish_hud(s.layout);
+}
+void wheel_reset(State &s) {
+    s.layout.wheel_x = s.layout.wheel_y = -1.0f, s.layout.wheel_k = 1.0f;
+    publish_hud(s.layout);
+}
+bool wheel_over(const State &s, float x, float y) { return wheel_edited() && item_wheel::Over(wheel_state(s.layout, s.w, s.h), x, y); }
+
 // A profile's layout is the one the editor edits now (loaded, or a new one): the HUD shown as it has it, the melee layout
 void slot_into_editor(State &s, int n, const Layout &l) {
     s.layout = l;
@@ -2454,7 +2504,8 @@ bool same_hud(const HudVals &a, const HudVals &b) {
 bool same_layout(const Layout &a, const Layout &b) {
     if (memcmp(a.x, b.x, sizeof a.x) || memcmp(a.y, b.y, sizeof a.y) || memcmp(a.scale, b.scale, sizeof a.scale)) return false;
     if (a.style != b.style || a.kind != b.kind || a.off != b.off || a.hold != b.hold || a.fps_x != b.fps_x ||
-        a.fps_y != b.fps_y || a.bars_x != b.bars_x || a.bars_y != b.bars_y || a.bars_k != b.bars_k)
+        a.fps_y != b.fps_y || a.bars_x != b.bars_x || a.bars_y != b.bars_y || a.bars_k != b.bars_k ||
+        a.wheel_x != b.wheel_x || a.wheel_y != b.wheel_y || a.wheel_k != b.wheel_k)
         return false;
     for (int p = 0; p < HUD_PROFILES; p++)
         for (int k = 0; k < HP_COUNT; k++)
@@ -2900,6 +2951,7 @@ void edit_button(State &s, int i) {
             editor_panel(s.epanel, s.w, s.h, &p, b);
             panel_resize(s, s.epanel.k + by, (b[i].x0 + b[i].x1) * .5f, (b[i].y0 + b[i].y1) * .5f);
         } else if (s.sel == SEL_BARS) bars_size(s, s.layout.bars_k + by);
+        else if (s.sel == SEL_WHEEL) wheel_size(s, s.layout.wheel_k + by);
         break;
     }
     case E_HIDE:  // (not the item bar with the touch controls: hud_hide_ok; a control of the emulator-style layout's)
@@ -2917,6 +2969,7 @@ void edit_button(State &s, int i) {
         else if (s.sel == SEL_PANEL) s.epanel = EditPanel{};  // (the panel: its usual place and size)
         else if (s.sel == SEL_FPS) s.layout.fps_x = s.layout.fps_y = -1.0f, publish_hud(s.layout);  // (its own place)
         else if (s.sel == SEL_BARS) bars_reset(s);  // (their own place, at the top, and size)
+        else if (s.sel == SEL_WHEEL) wheel_reset(s);  // (1.2.1: the middle, at its size)
         break;
     case E_HOLD:  // (a tap holds it down, the next lets it go: S13)
         if (holdable(c)) {
@@ -2949,6 +3002,7 @@ void edit_button(State &s, int i) {
         memcpy(s.layout.combo, was.combo, sizeof was.combo);  // (the combined buttons stay: S2)
         for (int p = 0; p < HUD_PROFILES; p++)
             for (int k = 0; k < HP_COUNT; k++) s.layout.hud[p][k] = p == s.edit_prof ? hud_default() : was.hud[p][k];
+        s.layout.wheel_x = s.layout.wheel_y = -1.0f, s.layout.wheel_k = 1.0f;  // (1.2.1: in both HUDs' editor)
         publish_hud(s.layout);
         g_style = s.layout.style;
         break;
@@ -2996,6 +3050,7 @@ void edit_event(State &s, const SDL_Event *e, float x, float y) {
             s.pinch = true, s.pinch_d0 = std::max(1.0f, hypotf(x - drag->x, y - drag->y));
             s.pinch_s0 = drag->ctl == SEL_PANEL ? s.epanel.k
                        : drag->ctl == SEL_BARS ? s.layout.bars_k
+                       : drag->ctl == SEL_WHEEL ? s.layout.wheel_k
                        : drag->ctl >= ZONE_SEL ? s.layout.hud[s.edit_prof][drag->ctl - ZONE_SEL].k : s.layout.scale[drag->ctl];
             f->kind = F_EDIT;
             return;
@@ -3028,6 +3083,7 @@ void edit_event(State &s, const SDL_Event *e, float x, float y) {
             if (k >= 0) c = ZONE_SEL + k;
         }
         if (c < 0 && panel.in(x, y)) { f->kind = F_MENU; return; }
+        if (c < 0 && wheel_over(s, x, y)) c = SEL_WHEEL;  // (1.2.1: the item wheel's stand-in, under all the rest)
         if (c < 0 && strip(.02f * s.h)) c = SEL_PANEL;
         f->kind = F_EDIT, f->ctl = c;
         s.sel = c;
@@ -3052,6 +3108,7 @@ void edit_event(State &s, const SDL_Event *e, float x, float y) {
                     editor_panel(s.epanel, s.w, s.h, &p, bt);
                     panel_resize(s, s.pinch_s0 * by, (p.x0 + p.x1) * .5f, (p.y0 + p.y1) * .5f);
                 } else if (c == SEL_BARS) bars_size(s, s.pinch_s0 * by);
+                else if (c == SEL_WHEEL) wheel_size(s, s.pinch_s0 * by);
                 else if (c >= ZONE_SEL) part_size(s, c - ZONE_SEL, s.pinch_s0 * by);
                 else s.layout.scale[c] = s.pinch_s0 * by, clamp_place(s, c);
             }
@@ -3061,6 +3118,8 @@ void edit_event(State &s, const SDL_Event *e, float x, float y) {
             fps_move(s, dx, dy);
         } else if (f->ctl == SEL_BARS) {
             bars_move(s, dx, dy);
+        } else if (f->ctl == SEL_WHEEL) {
+            wheel_move(s, dx, dy);
         } else if (f->ctl >= ZONE_SEL) {
             part_move(s, f->ctl - ZONE_SEL, dx, dy);
         } else if (f->ctl >= 0) {
@@ -3090,6 +3149,7 @@ void edit_event(State &s, const SDL_Event *e, float x, float y) {
 enum { H_SMALLER, H_BIGGER, H_HIDE, H_RESET, H_PROFILES, H_DEFAULTS, H_CANCEL, H_SAVE, H_COUNT };
 const int HUD_DRAG_FPS = 1000;  // (s.hud_drag: the FPS counter's plate)
 const int HUD_DRAG_BARS = 1001;  // (...the monster health bars)
+const int HUD_DRAG_WHEEL = 1002;  // (...the item wheel's stand-in, 1.2.1)
 void hud_panel(float w, float h, Rect *panel, Rect btn[H_COUNT]) {
     float pw = std::min(w * .94f, 1.75f * h), ph = .2f * h, x0 = (w - pw) * .5f, y0 = (h - ph) * .4f;
     *panel = {x0, y0, x0 + pw, y0 + ph, true};
@@ -3195,6 +3255,7 @@ void hud_button(State &s, int i) {
     case H_BIGGER:
         if (v) part_size(s, k, v->k + (i == H_BIGGER ? .1f : -.1f));
         else if (s.sel == SEL_BARS) bars_size(s, s.layout.bars_k + (i == H_BIGGER ? .1f : -.1f));
+        else if (s.sel == SEL_WHEEL) wheel_size(s, s.layout.wheel_k + (i == H_BIGGER ? .1f : -.1f));
         break;
     case H_HIDE:
         if (v) v->hidden = !v->hidden, publish_hud(s.layout);
@@ -3203,6 +3264,7 @@ void hud_button(State &s, int i) {
         if (v) *v = hud_default(), publish_hud(s.layout);
         else if (s.sel == SEL_FPS) s.layout.fps_x = s.layout.fps_y = -1.0f, publish_hud(s.layout);
         else if (s.sel == SEL_BARS) bars_reset(s);
+        else if (s.sel == SEL_WHEEL) wheel_reset(s);
         break;
     case H_PROFILES:
         prof_open(s);
@@ -3210,6 +3272,7 @@ void hud_button(State &s, int i) {
     case H_DEFAULTS:
         for (HudVals &d : s.layout.hud[HUD_PLAIN]) d = hud_default();
         bars_reset(s);  // (the monster health bars too: one place for both HUDs)
+        wheel_reset(s);  // (1.2.1: and the item wheel)
         break;
     default:
         hud_edit_end(s, i == H_SAVE);
@@ -3241,6 +3304,10 @@ void hud_press(State &s, float x, float y) {
     }
     int k = hud_over(x, y, s.w, s.h);
     if (k < 0 && panel.in(x, y)) return;  // (the panel's face: nothing under it moves)
+    if (k < 0 && wheel_over(s, x, y)) {  // (1.2.1: the item wheel's stand-in, under the parts)
+        s.sel = SEL_WHEEL, s.hud_drag = HUD_DRAG_WHEEL, s.hud_px = x, s.hud_py = y;
+        return;
+    }
     s.sel = k >= 0 ? ZONE_SEL + k : -1;
     if (k < 0) return;
     // (a part the render thread keeps on the picture, its offset from another shape of window or HUD anchor: picked
@@ -3265,8 +3332,12 @@ void hud_move(State &s, float x, float y) {
         bars_move(s, x - was_x, y - was_y);
         return;
     }
+    if (s.hud_drag == HUD_DRAG_WHEEL) {
+        wheel_move(s, x - was_x, y - was_y);
+        return;
+    }
     if (s.hud_drag < 0) {
-        hud_cursor(s.hud_btn < 0 && hud_over(x, y, s.w, s.h) >= 0);
+        hud_cursor(s.hud_btn < 0 && (hud_over(x, y, s.w, s.h) >= 0 || wheel_over(s, x, y)));
         return;
     }
     int k = s.hud_drag;
@@ -3293,6 +3364,11 @@ void hud_wheel(State &s, float x, float y, int notches) {  // (over a part, or e
         return;
     }
     int k = hud_over(x, y, s.w, s.h);
+    if (k < 0 && (wheel_over(s, x, y) || s.sel == SEL_WHEEL)) {  // (1.2.1: the item wheel's stand-in, or it picked)
+        s.sel = SEL_WHEEL;
+        wheel_size(s, s.layout.wheel_k + notches * .05f);
+        return;
+    }
     if (k < 0 && s.sel >= ZONE_SEL) k = s.sel - ZONE_SEL;
     if (k < 0) return;
     s.sel = ZONE_SEL + k;
@@ -6186,6 +6262,24 @@ void draw_pictures(ImDrawList *dl, ImFont *font, const State &s, float w, float 
     }
 }
 
+// (1.2.1) The item wheel's stand-in in an editor, while it is on: where it opens and at its size, under the HUD's frames;
+// its size on its plate while it is picked
+void draw_wheel_stand_in(ImDrawList *dl, const State &s, float w, float h) {
+    if (!wheel_edited()) return;
+    item_wheel::State ws = wheel_state(s.layout, w, h);
+    item_wheel::Look look;  // (the touch controls' colours, as runtime/item_wheel.cpp's)
+    look.plate = IM_COL32(28, 20, 15, 255), look.plate_lit = IM_COL32(96, 40, 30, 255), look.rim = IM_COL32(112, 76, 34, 255);
+    look.gold = IM_COL32(222, 186, 96, 255), look.ink = IM_COL32(244, 232, 200, 255), look.dim = IM_COL32(186, 166, 140, 255);
+    look.glow = IM_COL32(255, 214, 92, 255);
+    const bool sel = s.sel == SEL_WHEEL;
+    char label[96];
+    const int asked = (int)lroundf(s.layout.wheel_k * 100), fits = (int)lroundf(ws.k * 100);
+    if (!sel) snprintf(label, sizeof label, "%s", T("Item wheel: where it opens"));
+    else if (fits < asked) snprintf(label, sizeof label, "%s  %d%%  (%s %d%%)", T("Item wheel: where it opens"), asked, T("fits"), fits);
+    else snprintf(label, sizeof label, "%s  %d%%", T("Item wheel: where it opens"), asked);
+    item_wheel::Preview(dl, w, h, sel ? .75f + .25f * sinf(SDL_GetTicksNS() / 1e9f * 6) : .8f, look, ws, label, sel);
+}
+
 // The monster health bars in an editor (runtime/hunt_overlay.cpp draws them, or a stand-in outside a quest, under the
 // editor's dimming): framed and named as the FPS counter, their size beside the name while picked
 void draw_bars_frame(ImDrawList *dl, ImFont *font, const State &s, float w, float h) {
@@ -6232,6 +6326,7 @@ void draw_editor(ImDrawList *dl, ImFont *font, const State &s, float w, float h)
             if (editor_shows(i) && control_on(s.layout, i, fr[k], w, h) && !control_on(factory, i, f0, w, h))
                 red_part[k] = red_ctl[i == C_MPAD || of_mpad(i) ? C_MPAD : i] = true;
     }
+    draw_wheel_stand_in(dl, s, w, h);  // (1.2.1)
     draw_part_frames(dl, font, hud, s.sel >= ZONE_SEL ? s.sel - ZONE_SEL : -1, -1, fr, live, red_part, panel, w, h);
     // (the floating stick: how far from its place a thumb brings it, dashed)
     if (touch && floating_stick() && in_editor(C_STICK)) {
@@ -6362,6 +6457,7 @@ void draw_editor(ImDrawList *dl, ImFont *font, const State &s, float w, float h)
     const char *say = T(picked              ? "The panel: drag its title to move it  -  pinch or use - / + for its size"
                         : s.sel == SEL_FPS  ? "The FPS counter: drag it to move it  -  Reset puts it back at the top"
                         : s.sel == SEL_BARS ? "The monster health bars: drag to move them  -  pinch or use - / + for their size  -  Reset puts them back"
+                        : s.sel == SEL_WHEEL ? "The item wheel: drag it where it should open, a pinch or - / + for its size  -  Reset puts it back in the middle"
                         : s.sel == C_MPAD   ? "Shows while a menu of the game's is open - drag to move, pinch or use - / + for its size"
                         : part >= 0 && hud[part].hidden ? "Hidden: Show brings it back"
                         : ctl >= 0 && hideable(ctl) && (s.layout.off >> ctl & 1) ? "Hidden: Show brings it back"
@@ -6380,8 +6476,8 @@ void draw_editor(ImDrawList *dl, ImFont *font, const State &s, float w, float h)
                                         touch ? "HUD: touch" : "HUD: controller", "Defaults", "Cancel", "Save"};
     for (int i = 0; i < E_COUNT; i++) {
         if (!btn[i].ok) continue;
-        bool off = ((i == E_SMALLER || i == E_BIGGER) && ((s.sel < 0 && !picked && s.sel != SEL_BARS) || s.sel == SEL_FPS)) ||
-                   (i == E_RESET && s.sel < 0 && !picked && s.sel != SEL_FPS && s.sel != SEL_BARS) ||
+        bool off = ((i == E_SMALLER || i == E_BIGGER) && ((s.sel < 0 && !picked && s.sel != SEL_BARS && s.sel != SEL_WHEEL) || s.sel == SEL_FPS)) ||
+                   (i == E_RESET && s.sel < 0 && !picked && s.sel != SEL_FPS && s.sel != SEL_BARS && s.sel != SEL_WHEEL) ||
                    (i == E_HIDE && !(part >= 0 && hud_hide_ok(s.edit_prof, part)) && !(ctl >= 0 && hideable(ctl))) ||
                    (i == E_HOLD && !holdable(ctl)) || (i == E_IMAGE && !image_ok(ctl)) || ((i == E_SET || i == E_STYLE) && !touch) ||
                    (i == E_STYLE && ranged_layout());
@@ -6469,6 +6565,7 @@ void draw_hud_editor(ImDrawList *dl, ImFont *font, const State &s, float w, floa
     for (int k = 0; k < HP_COUNT; k++) fr[k] = part_frame(k, HUD_PLAIN, w, h, &live[k]), any_live |= live[k];
     int part = s.sel >= ZONE_SEL ? s.sel - ZONE_SEL : -1;
     int over = s.hud_drag < 0 && s.hud_btn < 0 ? hud_over(s.hud_px, s.hud_py, w, h) : -1;
+    draw_wheel_stand_in(dl, s, w, h);  // (1.2.1)
     draw_part_frames(dl, font, hud, part, over, fr, live, red, panel, w, h);
     Rect fps;  // (the FPS counter, while it shows)
     if (fps_frame(w, h, &fps)) {
@@ -6484,6 +6581,7 @@ void draw_hud_editor(ImDrawList *dl, ImFont *font, const State &s, float w, floa
     text_center(dl, font, .034f * h, ImVec2(mid, panel.y0 + .045f * h), GLOW, T("Move the HUD"));
     const char *say = T(part >= 0 && hud[part].hidden ? "Hidden: Show brings it back"
                         : s.sel == SEL_BARS           ? "The monster health bars: drag to move them  -  the wheel or - / + for their size  -  Reset puts them back"
+                        : s.sel == SEL_WHEEL          ? "The item wheel: drag it where it should open, the mouse wheel or - / + for its size  -  Reset puts it back in the middle"
                         : part >= 0                   ? "Drag to move  -  the wheel or - / + for its size"
                                                       : "Click a part to pick it, drag it to move it");
     float ss = .022f * h, room = (panel.x1 - panel.x0) * .94f, wide = font->CalcTextSizeA(ss, FLT_MAX, 0, say).x;
@@ -6498,7 +6596,8 @@ void draw_hud_editor(ImDrawList *dl, ImFont *font, const State &s, float w, floa
     for (int i = 0; i < H_COUNT; i++) {
         if (!btn[i].ok) continue;
         bool off = i <= H_RESET && part < 0 && !(i == H_RESET && s.sel == SEL_FPS) &&
-                   !(i != H_HIDE && s.sel == SEL_BARS);  // (what is picked: nothing yet; the bars: no Hide, their switch is the menu's)
+                   !(i != H_HIDE && (s.sel == SEL_BARS || s.sel == SEL_WHEEL));  // (what is picked: nothing yet; the bars and
+                                                                                 // the item wheel: no Hide, their switch is the menu's)
         bool lit = !off && (s.hud_btn == i || (s.hud_btn < 0 && s.hud_drag < 0 && btn[i].in(s.hud_px, s.hud_py)));
         plate(dl, btn[i], line * .8f, off ? .45f : 1.0f, lit);
         float br = i == H_CANCEL ? std::min(.022f * h, (btn[i].y1 - btn[i].y0) * .3f) : 0.0f;
@@ -7240,6 +7339,63 @@ extern "C" bool touch_fps_place(float w, float h, float pw, float ph, float *x0,
 }
 
 extern "C" void touch_bars_place(float *x, float *y, float *k) { *x = g_bars_x.load(), *y = g_bars_y.load(), *k = g_bars_k.load(); }
+
+// (1.2.1) The item wheel: the game's picture in a display of w x h (area: x0, y0, width, height) and where the layout in
+// use has it open and at what size (runtime/item_wheel.cpp)
+extern "C" void touch_item_wheel_spot(float w, float h, float area[4], float *x, float *y, float *k) {
+    const Pic p = picture(w, h);
+    area[0] = p.x0, area[1] = p.y0, area[2] = p.w, area[3] = p.h;
+    *x = g_wheel_x.load(), *y = g_wheel_y.load(), *k = g_wheel_k.load();
+}
+namespace {
+bool window_px(float *w, float *h) {  // (the window's pixels, as the fingers': the editors' and the settings')
+    SDL_Window *win = ui_window();
+    int pw = 0, ph = 0;
+    if (!win || !SDL_GetWindowSizeInPixels(win, &pw, &ph) || pw <= 0 || ph <= 0) return false;
+    *w = (float)pw, *h = (float)ph;
+    return true;
+}
+}  // namespace
+extern "C" float touch_item_wheel_get(int which) {
+    std::lock_guard<std::mutex> lk(g_lock);
+    State &s = g_s;
+    ensure_loaded(s);
+    if (which == 0) return s.layout.wheel_k;
+    const float at = which == 1 ? s.layout.wheel_x : s.layout.wheel_y;
+    float w, h;
+    if (at >= 0 || !window_px(&w, &h)) return at < 0 ? .5f : at;
+    item_wheel::State ws = wheel_state(s.layout, w, h);  // (the usual place: where it shows now)
+    item_wheel::PlaceAt(ws, w, h, ws.cx, ws.cy);
+    return which == 1 ? ws.at_x : ws.at_y;
+}
+extern "C" bool touch_item_wheel_set(int which, float v) {
+    std::lock_guard<std::mutex> lk(g_lock);
+    State &s = g_s;
+    ensure_loaded(s);
+    if (which < 0 || which > 2 || editing(s)) return false;
+    if (which == 0) {
+        s.layout.wheel_k = v > 0 ? std::clamp(v, item_wheel::kSizeMin, item_wheel::kSizeMax) : 1.0f;
+    } else {
+        float w, h;
+        if ((s.layout.wheel_x < 0 || s.layout.wheel_y < 0) && window_px(&w, &h)) {  // (the other kept where it shows now)
+            item_wheel::State ws = wheel_state(s.layout, w, h);
+            item_wheel::PlaceAt(ws, w, h, ws.cx, ws.cy);
+            if (s.layout.wheel_x < 0) s.layout.wheel_x = ws.at_x;
+            if (s.layout.wheel_y < 0) s.layout.wheel_y = ws.at_y;
+        }
+        if (s.layout.wheel_x < 0) s.layout.wheel_x = .5f;
+        if (s.layout.wheel_y < 0) s.layout.wheel_y = .5f;
+        (which == 1 ? s.layout.wheel_x : s.layout.wheel_y) = std::clamp(v, 0.0f, 1.0f);
+    }
+    s.layout.profile_line = true;
+    s.saved = s.base = s.layout;
+    save_layout(s.layout, s.epanel);
+    publish_hud(s.layout);
+    bool ok = profile_store(s.layout);
+    rt_logf("[touch] item wheel: at %.2f %.2f, size %.2f (the settings, profile %d%s)\n", s.layout.wheel_x, s.layout.wheel_y,
+            s.layout.wheel_k, s.layout.profile, ok ? "" : ", its file not written");
+    return ok;
+}
 
 // (MHGU_PERF_OVERLAY_REUSE, runtime/overlay.cpp: the game thread, once at the start) touch_draw keeps each frame's key
 extern "C" void touch_reuse_begin(void) { g_reuse_on = true; }
