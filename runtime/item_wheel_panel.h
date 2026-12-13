@@ -17,8 +17,9 @@
 namespace item_wheel {
 
 constexpr int kSectors = 8;  // a page's places: 0 up, then clockwise (1 up-right, 2 right ... 7 up-left)
-// (1.2.1) The player's size for it (the settings' Wheel size, the layout editor's preview of it): 1 as 1.2's
-constexpr float kSizeMin = .6f, kSizeMax = 1.5f;
+// (1.2.1) The player's size for it (the settings' Wheel size, the layout editor's preview of it): 1 as 1.2's. At most
+// what fits whole in a picture of 5:3, 16:9 or 4:3 (the ring and its plate: about 4/5 of its height at 1)
+constexpr float kSizeMin = .5f, kSizeMax = 1.2f;
 
 // One place of a page: a slot of the pouch (-1: none, an empty place) and what it holds
 struct Item {
@@ -113,10 +114,15 @@ void Place(State& s, float w, float h, float scale = 1);
 // fits whole, at its size now
 void PlaceAt(State& s, float w, float h, float x, float y);
 // (1.2.1) The layout editor's stand-in for it, where it opens and at its size (placed so): the ring with its empty
-// places, its page buttons and the plate under it with `label`; `lit` the editor's pick, `a` its opacity
-void Preview(ImDrawList* dl, float w, float h, float a, const Look& look, State& s, const char* label, bool lit);
-// (1.2.1) (x, y) on it as Place put it (the ring or a page button): the editor's finger, the mouse
+// places and its page buttons (parts 1), the plate under it with `label` (parts 2: the editor draws it over the HUD's
+// frames, the ring under them); `lit` the editor's pick, `a` its opacity
+enum { kPreviewRing = 1, kPreviewPlate = 2 };
+void Preview(ImDrawList* dl, float w, float h, float a, const Look& look, State& s, const char* label, bool lit,
+             int parts = kPreviewRing | kPreviewPlate);
+// (1.2.1) (x, y) on it as Place put it (the ring or a page button): the editor's finger, the mouse; and on the band
+// under the ring where the preview's plate is
 bool Over(const State& s, float x, float y);
+bool OverPlate(const State& s, float x, float y);
 // Draws it on `dl` over a window of w x h pixels; `a` its opening (0..1: it fades and grows in)
 void Draw(ImDrawList* dl, float w, float h, float a, const Content& c, State& s);
 

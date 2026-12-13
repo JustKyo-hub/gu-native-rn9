@@ -265,6 +265,11 @@ void PlaceAt(State& s, float w, float h, float x, float y) {
     Place(s, w, h);
 }
 
+bool OverPlate(const State& s, float x, float y) {
+    const float u = (s.aw > 0 && s.ah > 0 ? s.ah : s.h) * s.k, half = s.r_out * .9f, px = PlateX(s, half * 2);
+    return fabsf(x - px) <= half && y >= s.cy + s.r_out + u * .015f && y <= s.cy + s.r_out + u * .095f;
+}
+
 bool Over(const State& s, float x, float y) {
     if (hypotf(x - s.cx, y - s.cy) <= s.r_out * 1.05f) return true;
     for (int dir = -1; dir <= 1; dir += 2)
@@ -272,21 +277,23 @@ bool Over(const State& s, float x, float y) {
     return false;
 }
 
-void Preview(ImDrawList* dl, float w, float h, float a, const Look& L, State& s, const char* label, bool lit) {
+void Preview(ImDrawList* dl, float w, float h, float a, const Look& L, State& s, const char* label, bool lit, int parts) {
     Place(s, w, h);
     const float u = (s.aw > 0 && s.ah > 0 ? s.ah : h) * s.k;
     const float R = s.r_out, r = s.r_in, mid = (R + r) * .5f, band = R - r;
     const ImVec2 C(s.cx, s.cy);
-    dl->AddCircleFilled(C, R * 1.05f, IM_COL32(0, 0, 0, (int)(70 * a)), 96);
-    Ring(dl, C, R, r, u, L, a, [] {});
-    for (int k = 0; k < kSectors; k++) {  // (its places, empty)
-        const float d = Direction(k);
-        dl->AddCircle(ImVec2(C.x + cosf(d) * mid, C.y + sinf(d) * mid), band * .6f * .16f, Alpha(L.dim, .5f * a), 16,
-                      std::max(1.f, u * .002f));
+    if (parts & kPreviewRing) {
+        dl->AddCircleFilled(C, R * 1.05f, IM_COL32(0, 0, 0, (int)(70 * a)), 96);
+        Ring(dl, C, R, r, u, L, a, [] {});
+        for (int k = 0; k < kSectors; k++) {  // (its places, empty)
+            const float d = Direction(k);
+            dl->AddCircle(ImVec2(C.x + cosf(d) * mid, C.y + sinf(d) * mid), band * .6f * .16f, Alpha(L.dim, .5f * a), 16,
+                          std::max(1.f, u * .002f));
+        }
+        for (int dir = -1; dir <= 1; dir += 2) PageButton(dl, s, dir, u, L, a);
+        if (lit) dl->AddCircle(C, R + u * .012f, Alpha(L.glow, a), 96, std::max(2.f, u * .006f));
     }
-    for (int dir = -1; dir <= 1; dir += 2) PageButton(dl, s, dir, u, L, a);
-    if (lit) dl->AddCircle(C, R + u * .012f, Alpha(L.glow, a), 96, std::max(2.f, u * .006f));
-    if (label && *label) {  // (the plate under it, as the name's)
+    if ((parts & kPreviewPlate) && label && *label) {  // (the plate under it, as the name's; lit: a gold edge)
         ImFont* f = ImGui::GetFont();
         const float ns = u * .036f;
         const ImVec2 ts = f->CalcTextSizeA(ns, FLT_MAX, 0, label);
@@ -295,6 +302,7 @@ void Preview(ImDrawList* dl, float w, float h, float a, const Look& L, State& s,
         dl->AddRectFilled(p0, p1, Alpha(L.plate, .94f * a), ph * .2f);
         dl->AddLine(ImVec2(p0.x + ph * .3f, p0.y), ImVec2(p1.x - ph * .3f, p0.y), Alpha(L.gold, a), std::max(1.f, u * .003f));
         dl->AddLine(ImVec2(p0.x + ph * .3f, p1.y), ImVec2(p1.x - ph * .3f, p1.y), Alpha(L.gold, a), std::max(1.f, u * .003f));
+        if (lit) dl->AddRect(p0, p1, Alpha(L.glow, a), ph * .2f, std::max(1.5f, u * .004f));  // (rounding, thickness)
         dl->AddText(f, ns, ImVec2(px - ts.x * .5f, py - ts.y * .5f), Alpha(lit ? L.glow : L.ink, a), label);
     }
 }

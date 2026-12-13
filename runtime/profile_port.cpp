@@ -301,7 +301,13 @@ Converted convert(const std::string &text, Game from, Game to, float aspect, boo
             missing(key);
             continue;
         }
-        if (flipped(key, from, to) && x > 0) x = std::max(.01f, aspect - x);
+        // (1.2.1) the item wheel's button where the other port has it by default (not placed by the player: it follows the
+        // item bar there): this port's default, so that it follows the bar here too
+        if (key == "item_wheel" && (from == GAME_GU) != (to == GAME_GU) && fabsf(x - (from == GAME_GU ? .54f : .75f)) < 1e-3f &&
+            fabsf(y - .09f) < 1e-3f)
+            x = to == GAME_GU ? .54f : .75f;
+        else if (flipped(key, from, to) && x > 0)
+            x = std::max(.01f, aspect - x);
         snprintf(buf, sizeof buf, "%s %.4f %.4f %.3f\n", k.c_str(), x, y, s);
         out += buf;
         c.placed++;

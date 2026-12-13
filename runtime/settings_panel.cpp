@@ -4752,14 +4752,14 @@ void wheel_rows(std::vector<Row> &r, bool on) {
     static const char *const TITLE[3] = {"Wheel size", "Wheel horizontal position", "Wheel vertical position"};
     for (int k = 0; k < 3; k++) {
         add_number(r, ID[k], tr(TITLE[k]), [k]() { return (double)std::lround(touch_item_wheel_get(k) * 100); },
-                   [k](double v) { touch_item_wheel_set(k, (float)(v / 100)); }, k == 0 ? 60 : 0, k == 0 ? 150 : 100, 5, true);
+                   [k](double v) { touch_item_wheel_set(k, (float)(v / 100)); }, k == 0 ? 50 : 0, k == 0 ? 120 : 100, 5, true);
         char t[16];
         snprintf(t, sizeof t, "%ld%%", std::lround(touch_item_wheel_get(k) * 100));
         r.back().value = t;
         r.back().enabled = on;
     }
-    r[r.size() - 3].help = xl("The item wheel's size, 60 to 150 %: the ring, its icons, the counts, the page buttons and the name plate. It never leaves the game's picture: where there is no room for the size you ask, it is as large as fits. Customize controls and HUD sizes it too, with its stand-in.",
-                              "El tamaño de la rueda de objetos, de 60 a 150 %: el anillo, los íconos, las cantidades, los botones de página y la placa del nombre. Nunca sale de la imagen del juego: si no hay espacio para el tamaño que pides, queda lo más grande que cabe. También se cambia en Personalizar controles y HUD, con su vista previa.");
+    r[r.size() - 3].help = xl("The item wheel's size, 50 to 120 %: the ring, its icons, the counts, the page buttons and the name plate. It never leaves the game's picture: where there is no room for the size you ask, it is as large as fits. Customize controls and HUD sizes it too, with its stand-in.",
+                              "El tamaño de la rueda de objetos, de 50 a 120 %: el anillo, los íconos, las cantidades, los botones de página y la placa del nombre. Nunca sale de la imagen del juego: si no hay espacio para el tamaño que pides, queda lo más grande que cabe. También se cambia en Personalizar controles y HUD, con su vista previa.");
     r[r.size() - 2].help = xl("Where the item wheel opens, across the game's picture: 0 % as far left as it fits whole, 100 % as far right, 50 % the middle. Customize controls and HUD places it too: drag its stand-in.",
                               "Dónde se abre la rueda de objetos, a lo ancho de la imagen del juego: 0 % lo más a la izquierda que cabe entera, 100 % lo más a la derecha, 50 % el centro. También se ubica en Personalizar controles y HUD: arrastra su vista previa.");
     r[r.size() - 1].help = xl("Where the item wheel opens, down the game's picture: 0 % as high as it fits whole with its name plate, 100 % as low. The larger the wheel, the less room it has to move. Customize controls and HUD places it too.",

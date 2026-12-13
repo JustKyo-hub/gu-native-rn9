@@ -2479,6 +2479,10 @@ void wheel_reset(State &s) {
     publish_hud(s.layout);
 }
 bool wheel_over(const State &s, float x, float y) { return wheel_edited() && item_wheel::Over(wheel_state(s.layout, s.w, s.h), x, y); }
+// (its plate, "Item wheel: where it opens", drawn over the HUD's frames)
+bool wheel_plate_over(const State &s, float x, float y) {
+    return wheel_edited() && item_wheel::OverPlate(wheel_state(s.layout, s.w, s.h), x, y);
+}
 
 // A profile's layout is the one the editor edits now (loaded, or a new one): the HUD shown as it has it, the melee layout
 void slot_into_editor(State &s, int n, const Layout &l) {
@@ -3063,8 +3067,8 @@ void edit_event(State &s, const SDL_Event *e, float x, float y) {
             s.sel = SEL_PANEL;
             return;
         }
-        // a control (with the touch controls' HUD), else a part of the game's HUD, else the panel's face (nothing moves),
-        // else the panel by its title strip's edge
+        // a control (with the touch controls' HUD), else the item wheel's stand-in, else a part of the game's HUD, else the
+        // panel's face (nothing moves), else the panel by its title strip's edge
         int c = edit_controls(s) ? hit(s.layout, x, y, s.w, s.h, nullptr, 1.5f, true, false, true) : -1;
         s.sel_knob = s.sel_minus = false;  // (a tap on the stick's knob or on Minus: the picture window sets theirs, 1.0.2)
         if (c == C_STICK) {
@@ -3074,6 +3078,9 @@ void edit_event(State &s, const SDL_Event *e, float x, float y) {
             Geo g = place(s.layout, C_MMINUS, s.w, s.h), p = place(s.layout, C_MPAD, s.w, s.h);
             s.sel_minus = hypotf(x - g.c.x, y - g.c.y) / g.r < hypotf(x - p.c.x, y - p.c.y) / p.r;
         }
+        // (1.2.1: the item wheel's stand-in, its ring, its page buttons or its plate: over the HUD's parts, which it lies
+        // over - all of it that shows takes the finger)
+        if (c < 0 && !panel.in(x, y) && (wheel_over(s, x, y) || wheel_plate_over(s, x, y))) c = SEL_WHEEL;
         Rect fps;
         if (c < 0 && fps_frame(s.w, s.h, &fps) && fps.in(x, y)) c = SEL_FPS;  // (the FPS counter, over the HUD's parts)
         Rect bars;
@@ -3083,7 +3090,6 @@ void edit_event(State &s, const SDL_Event *e, float x, float y) {
             if (k >= 0) c = ZONE_SEL + k;
         }
         if (c < 0 && panel.in(x, y)) { f->kind = F_MENU; return; }
-        if (c < 0 && wheel_over(s, x, y)) c = SEL_WHEEL;  // (1.2.1: the item wheel's stand-in, under all the rest)
         if (c < 0 && strip(.02f * s.h)) c = SEL_PANEL;
         f->kind = F_EDIT, f->ctl = c;
         s.sel = c;
@@ -3292,6 +3298,10 @@ void hud_press(State &s, float x, float y) {
             hud_button(s, i);
             return;
         }
+    if (!panel.in(x, y) && (wheel_plate_over(s, x, y) || wheel_over(s, x, y))) {  // (1.2.1: the item wheel's stand-in,
+        s.sel = SEL_WHEEL, s.hud_drag = HUD_DRAG_WHEEL, s.hud_px = x, s.hud_py = y;  // its plate or its ring: over the
+        return;                                                                      // parts, which it lies over)
+    }
     Rect fps;  // (the FPS counter, over the parts)
     if (!panel.in(x, y) && fps_frame(s.w, s.h, &fps) && fps.in(x, y)) {
         s.sel = SEL_FPS, s.hud_drag = HUD_DRAG_FPS, s.hud_px = x, s.hud_py = y;
@@ -3304,10 +3314,6 @@ void hud_press(State &s, float x, float y) {
     }
     int k = hud_over(x, y, s.w, s.h);
     if (k < 0 && panel.in(x, y)) return;  // (the panel's face: nothing under it moves)
-    if (k < 0 && wheel_over(s, x, y)) {  // (1.2.1: the item wheel's stand-in, under the parts)
-        s.sel = SEL_WHEEL, s.hud_drag = HUD_DRAG_WHEEL, s.hud_px = x, s.hud_py = y;
-        return;
-    }
     s.sel = k >= 0 ? ZONE_SEL + k : -1;
     if (k < 0) return;
     // (a part the render thread keeps on the picture, its offset from another shape of window or HUD anchor: picked
@@ -3337,7 +3343,7 @@ void hud_move(State &s, float x, float y) {
         return;
     }
     if (s.hud_drag < 0) {
-        hud_cursor(s.hud_btn < 0 && (hud_over(x, y, s.w, s.h) >= 0 || wheel_over(s, x, y)));
+        hud_cursor(s.hud_btn < 0 && (hud_over(x, y, s.w, s.h) >= 0 || wheel_over(s, x, y) || wheel_plate_over(s, x, y)));
         return;
     }
     int k = s.hud_drag;
@@ -3356,6 +3362,11 @@ void hud_release(State &s) { s.hud_btn = s.hud_drag = -1, s.prof_btn = -1; }
 void hud_wheel(State &s, float x, float y, int notches) {  // (over a part, or else the picked one: 5% a notch)
     if (!notches || s.hud_drag >= 0) return;  // (not while one is dragged: its frame at the drag's start holds)
     if (s.prof_open) return;
+    if (wheel_over(s, x, y) || wheel_plate_over(s, x, y)) {  // (1.2.1: the item wheel's stand-in under the pointer)
+        s.sel = SEL_WHEEL;
+        wheel_size(s, s.layout.wheel_k + notches * .05f);
+        return;
+    }
     Rect bars;  // (the monster health bars under the pointer, or picked: their size)
     bool on_bars = bars_frame(s.w, s.h, &bars) && bars.in(x, y);
     if (on_bars || (s.sel == SEL_BARS && hud_over(x, y, s.w, s.h) < 0)) {
@@ -3364,7 +3375,7 @@ void hud_wheel(State &s, float x, float y, int notches) {  // (over a part, or e
         return;
     }
     int k = hud_over(x, y, s.w, s.h);
-    if (k < 0 && (wheel_over(s, x, y) || s.sel == SEL_WHEEL)) {  // (1.2.1: the item wheel's stand-in, or it picked)
+    if (k < 0 && s.sel == SEL_WHEEL) {  // (1.2.1: the item wheel's stand-in picked)
         s.sel = SEL_WHEEL;
         wheel_size(s, s.layout.wheel_k + notches * .05f);
         return;
@@ -6262,9 +6273,9 @@ void draw_pictures(ImDrawList *dl, ImFont *font, const State &s, float w, float 
     }
 }
 
-// (1.2.1) The item wheel's stand-in in an editor, while it is on: where it opens and at its size, under the HUD's frames;
-// its size on its plate while it is picked
-void draw_wheel_stand_in(ImDrawList *dl, const State &s, float w, float h) {
+// (1.2.1) The item wheel's stand-in in an editor, while it is on: where it opens and at its size, its ring under the
+// HUD's frames, its plate over them (parts: item_wheel_panel.h kPreview*); its size on its plate while it is picked
+void draw_wheel_stand_in(ImDrawList *dl, const State &s, float w, float h, int parts) {
     if (!wheel_edited()) return;
     item_wheel::State ws = wheel_state(s.layout, w, h);
     item_wheel::Look look;  // (the touch controls' colours, as runtime/item_wheel.cpp's)
@@ -6277,7 +6288,7 @@ void draw_wheel_stand_in(ImDrawList *dl, const State &s, float w, float h) {
     if (!sel) snprintf(label, sizeof label, "%s", T("Item wheel: where it opens"));
     else if (fits < asked) snprintf(label, sizeof label, "%s  %d%%  (%s %d%%)", T("Item wheel: where it opens"), asked, T("fits"), fits);
     else snprintf(label, sizeof label, "%s  %d%%", T("Item wheel: where it opens"), asked);
-    item_wheel::Preview(dl, w, h, sel ? .75f + .25f * sinf(SDL_GetTicksNS() / 1e9f * 6) : .8f, look, ws, label, sel);
+    item_wheel::Preview(dl, w, h, sel ? .75f + .25f * sinf(SDL_GetTicksNS() / 1e9f * 6) : .8f, look, ws, label, sel, parts);
 }
 
 // The monster health bars in an editor (runtime/hunt_overlay.cpp draws them, or a stand-in outside a quest, under the
@@ -6326,8 +6337,9 @@ void draw_editor(ImDrawList *dl, ImFont *font, const State &s, float w, float h)
             if (editor_shows(i) && control_on(s.layout, i, fr[k], w, h) && !control_on(factory, i, f0, w, h))
                 red_part[k] = red_ctl[i == C_MPAD || of_mpad(i) ? C_MPAD : i] = true;
     }
-    draw_wheel_stand_in(dl, s, w, h);  // (1.2.1)
+    draw_wheel_stand_in(dl, s, w, h, item_wheel::kPreviewRing);  // (1.2.1)
     draw_part_frames(dl, font, hud, s.sel >= ZONE_SEL ? s.sel - ZONE_SEL : -1, -1, fr, live, red_part, panel, w, h);
+    draw_wheel_stand_in(dl, s, w, h, item_wheel::kPreviewPlate);  // (1.2.1: over the frames, under the controls)
     // (the floating stick: how far from its place a thumb brings it, dashed)
     if (touch && floating_stick() && in_editor(C_STICK)) {
         Geo g = place(s.layout, C_STICK, w, h);
@@ -6565,8 +6577,9 @@ void draw_hud_editor(ImDrawList *dl, ImFont *font, const State &s, float w, floa
     for (int k = 0; k < HP_COUNT; k++) fr[k] = part_frame(k, HUD_PLAIN, w, h, &live[k]), any_live |= live[k];
     int part = s.sel >= ZONE_SEL ? s.sel - ZONE_SEL : -1;
     int over = s.hud_drag < 0 && s.hud_btn < 0 ? hud_over(s.hud_px, s.hud_py, w, h) : -1;
-    draw_wheel_stand_in(dl, s, w, h);  // (1.2.1)
+    draw_wheel_stand_in(dl, s, w, h, item_wheel::kPreviewRing);  // (1.2.1)
     draw_part_frames(dl, font, hud, part, over, fr, live, red, panel, w, h);
+    draw_wheel_stand_in(dl, s, w, h, item_wheel::kPreviewPlate);  // (1.2.1: over the frames)
     Rect fps;  // (the FPS counter, while it shows)
     if (fps_frame(w, h, &fps)) {
         bool sel = s.sel == SEL_FPS;
