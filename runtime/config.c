@@ -955,7 +955,7 @@ static const char DEFAULT_INI[] =
 #endif
     ;
 
-// (v11) heat_limit.txt beside the settings file (config.h config_heat_high)
+// (v11, 1.2) heat_limit.txt beside the settings file (config.h config_heat_limit)
 static void heat_limit_path(char *buf, size_t size) {
     char ini[1024];
     config_path(ini, sizeof ini);
@@ -963,21 +963,23 @@ static void heat_limit_path(char *buf, size_t size) {
     if (back && (!slash || back > slash)) slash = back;
     snprintf(buf, size, "%.*sheat_limit.txt", slash ? (int)(slash - ini + 1) : 0, ini);
 }
-int config_heat_high(void) {
+int config_heat_limit(void) {
     char path[1100], word[16] = {0};
     heat_limit_path(path, sizeof path);
     FILE *f = fopen(path, "r");
-    if (!f) return 0;
+    if (!f) return HEAT_NORMAL;
     const int n = fscanf(f, "%15s", word);
     fclose(f);
-    return n == 1 && (!strcmp(word, "high") || !strcmp(word, "High") || !strcmp(word, "HIGH"));
+    if (n != 1) return HEAT_NORMAL;
+    for (char *c = word; *c; c++) *c = (char)tolower((unsigned char)*c);
+    return !strcmp(word, "high") ? HEAT_HIGH : !strcmp(word, "none") ? HEAT_NONE : HEAT_NORMAL;
 }
-int config_heat_high_store(int high) {
+int config_heat_limit_store(int level) {
     char path[1100];
     heat_limit_path(path, sizeof path);
     FILE *f = fopen(path, "w");
     if (!f) return 0;
-    const int ok = fputs(high ? "high\n" : "normal\n", f) >= 0;
+    const int ok = fputs(level == HEAT_HIGH ? "high\n" : level == HEAT_NONE ? "none\n" : "normal\n", f) >= 0;
     return fclose(f) == 0 && ok;
 }
 void config_path(char *buf, size_t size) {

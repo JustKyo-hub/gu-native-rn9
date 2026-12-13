@@ -195,7 +195,8 @@ static bool pct_given;          // MHGU_ADPF_TARGET
 static bool adpf70;             // MHGU_PERF_ADPF70
 static bool efficient_relaxed;  // MHGU_PERF_EFFICIENT
 #define HIGH_HEAT_PCT 70        // (v11) the high heat limit's target, without MHGU_ADPF_TARGET: the clocks raised sooner
-static _Atomic int high_heat;   // (v11) perf_set_high_heat
+#define NO_LIMIT_PCT 50         // (1.2) No limit's: sooner still
+static _Atomic int heat_limit;  // (v11, 1.2) perf_set_heat_limit: 0 normal, 1 high, 2 none
 static struct { int n; int32_t tids[MAX_THREADS]; char list[200]; } mk;  // the maker's threads (set before it starts)
 
 static float live_fps(void) {
@@ -205,7 +206,8 @@ static float live_fps(void) {
 
 // The target's share of the frame period: MHGU_ADPF_TARGET's, or 100 %; with MHGU_PERF_ADPF70, 70 % at 60 FPS and below
 static int target_pct(float fps) {
-    if (!pct_given && atomic_load_explicit(&high_heat, memory_order_relaxed)) return HIGH_HEAT_PCT;  // (v11)
+    const int limit = atomic_load_explicit(&heat_limit, memory_order_relaxed);
+    if (!pct_given && limit) return limit == 2 ? NO_LIMIT_PCT : HIGH_HEAT_PCT;  // (v11, 1.2)
     return adpf70 && !pct_given && fps < 60.5f ? 70 : pct;
 }
 
@@ -333,12 +335,13 @@ static void efficiency_follow(APerformanceHintSession *s, int64_t work) {
         }
     }
     if (off) return;
-    if (atomic_load_explicit(&high_heat, memory_order_relaxed)) {  // (v11: never the efficient cores; back from them at once)
+    if (atomic_load_explicit(&heat_limit, memory_order_relaxed)) {  // (v11, 1.2: high or none, never the efficient cores;
+                                                                    // back from them at once)
         frames = easy_runs = over = 0, sum = longest = second = 0;
         if (efficient) {
             efficient = false;
             fn.prefer_efficiency(s, false);
-            LOG("[perf] efficient cores off (the high heat limit)\n");
+            LOG("[perf] efficient cores off (the heat limit, high or none)\n");
         }
         return;
     }
@@ -681,7 +684,7 @@ void perf_hint_frame(void) {
     perf_hint_thread(PERF_RENDER);
     mem_watch();
     if (log_on < 0) {  // (the first present: the environment, and v11's Heat limit as heat_limit.txt has it)
-        perf_set_high_heat(config_heat_high());
+        perf_set_heat_limit(config_heat_limit());
         const char *e = getenv("MHGU_ADPF_LOG");
         log_on = e && *e && strcmp(e, "0") != 0;
         e = getenv("MHGU_ADPF_TARGET");
@@ -759,10 +762,14 @@ void perf_hint_frame(void) {
     if (log_on) log_frame(work, s != NULL);
 }
 
-// (v11, B8) the settings' Heat limit (heat_limit.txt beside mhgurecomp.ini, config.c config_heat_high): high, a device with
-// a fan, keeps the frames before the heat: never the efficient cores, the target HIGH_HEAT_PCT of the period
-void perf_set_high_heat(int on) {
-    on = on ? 1 : 0;
-    if (atomic_exchange_explicit(&high_heat, on, memory_order_relaxed) != on)
-        LOG("[perf] heat limit %s\n", on ? "high (a device with a fan): no efficient cores, the clocks raised sooner" : "normal");
+// (v11, B8; 1.2) the settings' Heat limit (heat_limit.txt beside mhgurecomp.ini, config.c config_heat_limit): high, a
+// device with a fan, keeps the frames before the heat: never the efficient cores, the target HIGH_HEAT_PCT of the period;
+// none, No limit, eases off for no heat at all (the player's own risk): the same at NO_LIMIT_PCT
+void perf_set_heat_limit(int level) {
+    level = level == 2 ? 2 : level == 1 ? 1 : 0;
+    if (atomic_exchange_explicit(&heat_limit, level, memory_order_relaxed) != level)
+        LOG("[perf] heat limit %s\n",
+            level == 2 ? "none (No limit, the player's own risk): no efficient cores, the clocks raised soonest; the "
+                         "system's and the maker's own thermal limits still apply"
+            : level == 1 ? "high (a device with a fan): no efficient cores, the clocks raised sooner" : "normal");
 }

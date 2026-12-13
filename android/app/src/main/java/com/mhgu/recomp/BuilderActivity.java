@@ -168,33 +168,10 @@ public class BuilderActivity extends Activity {
         LinearLayout.LayoutParams fb = Look.fit(this, free, LinearLayout.LayoutParams.WRAP_CONTENT, 0, 38);
         fb.setMargins(0, Look.dp(this, 6), 0, 0);
         left.addView(free, fb);
-        // (v11: the suggestion "Extended heat limits") the heat limit, as the game's settings have it (HeatLimit): High only
-        // after its warning, for a device with a fan; Normal at once
+        // (v11: the suggestion "Extended heat limits"; 1.2: No limit) the heat limit, as the game's settings have it
+        // (HeatLimit): chooseHeatLimit
         heat = Look.button(this, "", false);
-        heat.setOnClickListener(v -> {
-            if (HeatLimit.high(this)) {
-                HeatLimit.set(this, false);
-                show();
-                return;
-            }
-            Look.notice(this, es ? "LÍMITE DE CALOR ALTO" : "HIGH HEAT LIMIT", es
-                            ? "Solo para equipos con ventilador, como las consolas portátiles. La creación sigue con todos sus "
-                              + "compiladores mientras el equipo solo está tibio, y se pausa con la batería a "
-                              + (int) BuilderService.BATTERY_HOT_HIGH + " °C en vez de " + (int) BuilderService.BATTERY_HOT
-                              + " °C. El juego también pone los cuadros antes que el calor.\n\nEn un teléfono sin ventilador "
-                              + "puede calentarse demasiado y gastar la batería más rápido: bajo tu responsabilidad. Se "
-                              + "cambia también en los ajustes del juego (Gráficos y audio, Límite de calor)."
-                            : "Only for devices with a fan, such as gaming handhelds. The build keeps all its compilers while "
-                              + "the device is only warm, and pauses with the battery at " + (int) BuilderService.BATTERY_HOT_HIGH
-                              + " °C instead of " + (int) BuilderService.BATTERY_HOT + " °C. The game also keeps the frames "
-                              + "before the heat.\n\nOn a phone without a fan it can get too hot and drain the battery "
-                              + "faster: at your own risk. It is also in the game's settings (Graphics & Audio, Heat limit).",
-                    new Look.Choice(es ? "Usar Alto (tengo ventilador)" : "Use High (I have a fan)", true, () -> {
-                        HeatLimit.set(this, true);
-                        show();
-                    }),
-                    new Look.Choice(es ? "Cancelar" : "Cancel", false, null));
-        });
+        heat.setOnClickListener(v -> chooseHeatLimit());
         LinearLayout.LayoutParams hb = Look.fit(this, heat, LinearLayout.LayoutParams.WRAP_CONTENT, 0, 38);
         hb.setMargins(0, Look.dp(this, 6), 0, 0);
         left.addView(heat, hb);
@@ -403,14 +380,94 @@ public class BuilderActivity extends Activity {
         again.setVisibility(BuilderService.halfDone(this) ? View.VISIBLE : View.GONE);
         long used = active ? 0 : BuilderTools.used(this);
         free.setText((es ? "Borrar las herramientas (" : "Delete the tools (") + mb(used) + ")");
-        final boolean high = HeatLimit.high(this);  // (v11)
-        heat.setText(es ? (high ? "Límite de calor: Alto (ventilador)" : "Límite de calor: Normal")
-                        : (high ? "Heat limit: High (fan)" : "Heat limit: Normal"));
+        final int limit = HeatLimit.level(this);  // (v11; 1.2: No limit, its label red)
+        heat.setText((es ? "Límite de calor: " : "Heat limit: ") + heatName(limit, es));
+        heat.setTextColor(limit == HeatLimit.NONE ? RISK : Look.CREAM);
         heat.setEnabled(!active);
         visible.setText((es ? "Carpeta visible: " : "Visible folder: ")
                         + (SaveFolder.hasAccess(this) ? PublicFolder.shown(this) : (es ? "falta el acceso" : "no access yet")));
         visible.setEnabled(!active);
         free.setVisibility(used > (1 << 20) ? View.VISIBLE : View.GONE);
+    }
+
+    /** (1.2) No limit's warning, in red */
+    private static final int RISK = android.graphics.Color.rgb(255, 84, 72);
+
+    /** (1.2) A heat limit's name, on its button and in its notices */
+    private static String heatName(int limit, boolean es) {
+        return limit == HeatLimit.HIGH ? (es ? "Alto (ventilador)" : "High (fan)")
+                : limit == HeatLimit.NONE ? (es ? "Sin límite" : "No limit") : "Normal";
+    }
+
+    /**
+     * (v11, 1.2) The heat limit, as the game's settings have it (HeatLimit): Normal at once; High after its notice, for a
+     * device with a fan (askHigh); No limit after its warning in red, at the player's own risk (askNone).
+     */
+    private void chooseHeatLimit() {
+        final int now = HeatLimit.level(this);
+        Look.notice(this, es ? "LÍMITE DE CALOR" : "HEAT LIMIT", es
+                        ? "Cuánto calor aceptan la creación y el juego antes de aflojar. Ahora: " + heatName(now, true) + ".\n\n"
+                          + "Normal, como viene: para teléfonos.\nAlto: para equipos con ventilador, como las consolas "
+                          + "portátiles.\nSin límite: la app no afloja nada por el calor; bajo tu riesgo.\n\nAndroid y el "
+                          + "fabricante frenan por su cuenta un equipo que se calienta demasiado, elijas lo que elijas: eso no "
+                          + "se puede quitar desde la app."
+                        : "How much heat the build and the game allow before they ease off. Now: " + heatName(now, false)
+                          + ".\n\nNormal, as it comes: for phones.\nHigh: for devices with a fan, such as gaming "
+                          + "handhelds.\nNo limit: the app eases off for no heat at all; at your own risk.\n\nAndroid and "
+                          + "the device's maker slow a device that gets too hot down on their own, whatever you choose: that "
+                          + "can't be turned off from the app.",
+                new Look.Choice("Normal", now == HeatLimit.NORMAL, () -> {
+                    HeatLimit.set(this, HeatLimit.NORMAL);
+                    show();
+                }),
+                new Look.Choice(heatName(HeatLimit.HIGH, es), now == HeatLimit.HIGH, this::askHigh),
+                new Look.Choice(heatName(HeatLimit.NONE, es), now == HeatLimit.NONE, this::askNone),
+                new Look.Choice(es ? "Cancelar" : "Cancel", false, null));
+    }
+
+    /** (v11) High only after its notice, for a device with a fan */
+    private void askHigh() {
+        Look.notice(this, es ? "LÍMITE DE CALOR ALTO" : "HIGH HEAT LIMIT", es
+                        ? "Solo para equipos con ventilador, como las consolas portátiles. La creación sigue con todos sus "
+                          + "compiladores mientras el equipo solo está tibio, y se pausa con la batería a "
+                          + (int) BuilderService.BATTERY_HOT_HIGH + " °C en vez de " + (int) BuilderService.BATTERY_HOT
+                          + " °C. El juego también pone los cuadros antes que el calor.\n\nEn un teléfono sin ventilador "
+                          + "puede calentarse demasiado y gastar la batería más rápido: bajo tu responsabilidad. Se "
+                          + "cambia también en los ajustes del juego (Gráficos y audio, Límite de calor)."
+                        : "Only for devices with a fan, such as gaming handhelds. The build keeps all its compilers while "
+                          + "the device is only warm, and pauses with the battery at " + (int) BuilderService.BATTERY_HOT_HIGH
+                          + " °C instead of " + (int) BuilderService.BATTERY_HOT + " °C. The game also keeps the frames "
+                          + "before the heat.\n\nOn a phone without a fan it can get too hot and drain the battery "
+                          + "faster: at your own risk. It is also in the game's settings (Graphics & Audio, Heat limit).",
+                new Look.Choice(es ? "Usar Alto (tengo ventilador)" : "Use High (I have a fan)", true, () -> {
+                    HeatLimit.set(this, HeatLimit.HIGH);
+                    show();
+                }),
+                new Look.Choice(es ? "Cancelar" : "Cancel", false, null));
+    }
+
+    /** (1.2) No limit only after its warning, in red, and the player's yes */
+    private void askNone() {
+        String risk = es
+                ? "Bajo tu riesgo. Ni la creación ni el juego aflojan por el calor: la creación usa todos sus compiladores "
+                  + "y nunca se pausa por la temperatura de la batería, y el juego no usa los núcleos de ahorro y pide más "
+                  + "velocidad antes.\n\nEl equipo puede calentarse mucho y gastar mucha más batería. Android y el "
+                  + "fabricante lo siguen frenando por su cuenta si se calienta demasiado: eso no se puede quitar desde la app."
+                : "At your own risk. Neither the build nor the game eases off for the heat: the build uses all its "
+                  + "compilers and never pauses for the battery's temperature, and the game keeps off the power-saving cores "
+                  + "and asks for more speed sooner.\n\nThe device can get very hot and use much more battery. Android and "
+                  + "the device's maker still slow it down on their own when it gets too hot: that can't be turned off from "
+                  + "the app.";
+        SpannableStringBuilder s = new SpannableStringBuilder(risk);
+        s.setSpan(new ForegroundColorSpan(RISK), 0, risk.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        s.append(es ? "\n\nSe cambia también en los ajustes del juego (Gráficos y audio, Límite de calor)."
+                    : "\n\nIt is also in the game's settings (Graphics & Audio, Heat limit).");
+        Look.notice(this, es ? "SIN LÍMITE DE CALOR" : "NO HEAT LIMIT", s,
+                new Look.Choice(es ? "Usar Sin límite (bajo mi riesgo)" : "Use No limit (at my own risk)", true, () -> {
+                    HeatLimit.set(this, HeatLimit.NONE);
+                    show();
+                }),
+                new Look.Choice(es ? "Cancelar" : "Cancel", false, null));
     }
 
     private String es(String spanish, String english) { return es ? spanish : english; }
