@@ -261,7 +261,7 @@ static void fingerprint_utf8(const char *utf8, char *out, size_t size) {
 static bool kp_test_run(void) {
     static int known = -1;  // (once: a test's MHGU_TEST_ANSWER is used up as it answers)
     if (known >= 0) return known != 0;
-    char v[8];
+    char v[PATHMAX];  // (u_env gives nothing when the value is longer than its buffer)
     bool test = u_env("MHGU_HOME", v, sizeof v);
 #ifdef _WIN32
     wchar_t *env = test ? NULL : GetEnvironmentStringsW();
