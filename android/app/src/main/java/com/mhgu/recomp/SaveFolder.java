@@ -36,7 +36,7 @@ import java.util.zip.CRC32;
  *   save_folder_missed.txt   (runtime/savefolder.c) the folder couldn't be reached at a save, so it went here
  *   device.txt               id=, name=: this device, for the in-use marker
  *   <folder>/.mhgu-in-use    id=, name=, time=: a device has the game open with that save (savefolder.c keeps it
- *                            fresh every few minutes and removes it at a clean exit)
+ *                            fresh every few minutes and closes it at a clean exit)
  *
  * Nothing is overwritten without asking: when both places have a save the player chooses, and the save not chosen
  * goes to the app's own MHGURecomp/save_backups/<date>, never into the shared folder. Files in the chosen folder are
@@ -72,6 +72,12 @@ final class SaveFolder {
         String t = "id=" + deviceId(c) + "\nname=" + deviceName(c) + "\ntime=" + time + "\n";
         AppHome.writeText(new File(folder, MARK_FILE), t);
         AppHome.writeText(new File(folder, MARKER), t);
+    }
+    /** (1.2) closed= (as new as its time= or newer): the mark rewritten at a clean exit or for the background (unmark, the
+     *  game's own at its exit): nobody has the game open there. */
+    static boolean closed(Map<String, String> m) {
+        long shut = parse(m.get("closed"));
+        return shut > 0 && shut >= parse(m.get("time"));
     }
     // (the save's size is fixed; the same mark at +0x14 in saves from a console, the emulators and this port)
     static final int SIZE = 5159100, MARK_AT = 0x14;
@@ -392,7 +398,7 @@ final class SaveFolder {
             Map<String, String> m = markOf(f);
             long time = parse(m.get("time"));
             long now = System.currentTimeMillis() / 1000;
-            if (time > 0 && now - time < FRESH_S && now >= time - 60 && m.containsKey("id") && !m.get("id").equals(deviceId(c))) {
+            if (time > 0 && !closed(m) && now - time < FRESH_S && now >= time - 60 && m.containsKey("id") && !m.get("id").equals(deviceId(c))) {
                 p.kind = IN_USE;
                 p.device = m.containsKey("name") ? m.get("name") : "?";
                 p.since = time * 1000;
@@ -455,10 +461,17 @@ final class SaveFolder {
         Log.i(TAG, "save folder: kept " + chosen.getName() + ", the other versions in " + keep);
     }
 
-    /** This device's in-use mark in a folder it no longer uses (another device's stays). */
+    /** This device's in-use mark in a folder it no longer uses, or left for the background (another device's stays). (1.2)
+     *  The visible one rewritten with closed=, not taken out: a sync app (Autosync) uploads a change at once but a
+     *  removal only at its next run, and meanwhile the other devices read the old mark as open. 1.1's taken out. */
     static void unmark(Context c, File folder) {
-        for (File m : new File[] {new File(folder, MARK_FILE), new File(folder, MARKER)})
-            if (deviceId(c).equals(keys(m).get("id"))) m.delete();
+        File v = new File(folder, MARK_FILE), h = new File(folder, MARKER);
+        Map<String, String> m = keys(v);
+        if (deviceId(c).equals(m.get("id")) && !closed(m)) {
+            long now = System.currentTimeMillis() / 1000;
+            AppHome.writeText(v, "id=" + deviceId(c) + "\nname=" + deviceName(c) + "\ntime=" + now + "\nclosed=" + now + "\n");
+        }
+        if (deviceId(c).equals(keys(h).get("id"))) h.delete();
     }
 
     /** After the gate: what was seen of the folder's save, and this device's mark that the save is open here. */
@@ -642,7 +655,8 @@ final class SaveFolder {
         if (f == null) return false;
         Map<String, String> seen = keys(file(c, "save_folder_seen.txt"));
         if (!f.getAbsolutePath().equals(seen.get("folder")) || seen.get("sum") == null) return false;
-        if (deviceId(c).equals(markOf(f).get("id"))) return false;
+        Map<String, String> m = markOf(f);
+        if (deviceId(c).equals(m.get("id")) && !closed(m)) return false;  // (1.2: closed=: that run ended, its save remembered)
         long now = fingerprint(f);
         return now != 0 && !Long.toHexString(now).equals(seen.get("sum"));
     }
@@ -728,7 +742,7 @@ final class SaveFolder {
         if (f == null || !f.isDirectory()) return BACK_FINE;
         Map<String, String> m = markOf(f);
         long time = parse(m.get("time")), now = System.currentTimeMillis() / 1000;
-        if (time > 0 && now - time < FRESH_S && now >= time - 60 && m.containsKey("id") && !m.get("id").equals(deviceId(c))) {
+        if (time > 0 && !closed(m) && now - time < FRESH_S && now >= time - 60 && m.containsKey("id") && !m.get("id").equals(deviceId(c))) {
             otherDevice = m.containsKey("name") ? m.get("name") : "?";
             return BACK_OPEN;
         }

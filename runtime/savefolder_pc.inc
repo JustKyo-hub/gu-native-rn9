@@ -789,6 +789,7 @@ static void remember(void) {  // (the save as this PC leaves it)
 static bool start_gate(void) {
     if (!is_dir(g_chosen)) return true;
     char path[1200], id[40] = "", name[128] = "?", t[32] = "";
+    bool shut = false;  // (1.2: that one closed at a clean exit there, mark_closed)
     static const char *const names[] = {MARK_FILE, MARKER};  // (1.2: the visible one and 1.1's: the newer one)
     for (int i = 0; i < 2; i++) {
         char id2[40] = "", name2[128] = "?", t2[32] = "";
@@ -797,9 +798,10 @@ static bool start_gate(void) {
         read_key(path, "id", id2, sizeof id2);
         read_key(path, "name", name2, sizeof name2);
         snprintf(id, sizeof id, "%s", id2), snprintf(name, sizeof name, "%s", name2), snprintf(t, sizeof t, "%s", t2);
+        shut = mark_closed(path);
     }
     long long when = atoll(t), now = (long long)time(NULL);
-    if (when > 0 && now - when < 15 * 60 && now >= when - 60 && id[0] && strcmp(id, g_dev_id)) {
+    if (when > 0 && !shut && now - when < 15 * 60 && now >= when - 60 && id[0] && strcmp(id, g_dev_id)) {
         char at[16], text[600];
         time_t tt = (time_t)when;
         struct tm tm;
@@ -819,7 +821,7 @@ static bool start_gate(void) {
     char folder[PATHMAX] = "", seen[64] = "", sum[64];
     read_key("save_folder_seen.txt", "folder", folder, sizeof folder);
     read_key("save_folder_seen.txt", "sum", seen, sizeof seen);
-    if (!SDL_strcasecmp(folder, g_chosen_utf8) && seen[0] && strcmp(id, g_dev_id)) {
+    if (!SDL_strcasecmp(folder, g_chosen_utf8) && seen[0] && (strcmp(id, g_dev_id) || shut)) {
         fingerprint(g_chosen, sum, sizeof sum);
         if (sum[0] && strcmp(sum, seen)) {
             SaveDesc d = describe_utf8(g_chosen_utf8);

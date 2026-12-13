@@ -84,6 +84,14 @@ static bool read_key(const char *path, const char *key, char *out, size_t size) 
     return found;
 }
 
+// (1.2) closed= (as new as its time= or newer): an in-use mark rewritten at a clean exit (unmark) or for the background
+// (SaveFolder.unmark): nobody has the game open there
+static bool mark_closed(const char *path) {
+    char t[32] = "", c[32] = "";
+    if (!read_key(path, "closed", c, sizeof c) || atoll(c) <= 0) return false;
+    return !read_key(path, "time", t, sizeof t) || atoll(c) >= atoll(t);
+}
+
 // a small file written whole: beside it first, then renamed over it
 static bool write_file(const char *path, const char *text) {
     char tmp[1200];
@@ -403,9 +411,9 @@ static bool mark_there(void) {
 #ifdef __ANDROID__
     char path[1200], id[40] = "";
     join(path, sizeof path, g_chosen, MARK_FILE);
-    if (read_key(path, "id", id, sizeof id) && !strcmp(id, g_dev_id)) return true;
+    if (read_key(path, "id", id, sizeof id) && !strcmp(id, g_dev_id) && !mark_closed(path)) return true;
     join(path, sizeof path, g_chosen, MARKER);
-    return read_key(path, "id", id, sizeof id) && !strcmp(id, g_dev_id);
+    return read_key(path, "id", id, sizeof id) && !strcmp(id, g_dev_id) && !mark_closed(path);
 #else
     return true;
 #endif
@@ -416,12 +424,22 @@ static void unmark(void) {  // (atexit: a clean exit; a killed app's mark goes s
 #ifndef __ANDROID__
     remember();  // (1.2: the save as this PC leaves it; Android's app does its own, SaveFolder.remember)
 #endif
-    static const char *const names[] = {MARK_FILE, MARKER};
-    for (int i = 0; i < 2; i++) {
-        char path[1200], id[40] = "";
-        join(path, sizeof path, g_chosen, names[i]);
-        if (read_key(path, "id", id, sizeof id) && !strcmp(id, g_dev_id)) remove(path);
+    // (1.2) the visible one rewritten with closed=, not taken out: a sync app (Autosync) uploads a change at once but a
+    // removal only at its next run, and meanwhile the other devices read the old mark as open; 1.1's taken out
+    char path[1200], id[40] = "", text[300];
+    join(path, sizeof path, g_chosen, MARK_FILE);
+    if (read_key(path, "id", id, sizeof id) && !strcmp(id, g_dev_id) && !mark_closed(path)) {
+        long long now = (long long)time(NULL);
+        snprintf(text, sizeof text, "id=%s\nname=%s\ntime=%lld\nclosed=%lld\n", g_dev_id, g_dev_name, now, now);
+        FILE *f = fopen(path, "wb");  // (in place, as mark() writes it)
+        if (f) {
+            fputs(text, f);
+            fclose(f);
+        }
     }
+    id[0] = 0;
+    join(path, sizeof path, g_chosen, MARKER);
+    if (read_key(path, "id", id, sizeof id) && !strcmp(id, g_dev_id)) remove(path);
 }
 
 void savefolder_init(void) {
