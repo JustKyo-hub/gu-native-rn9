@@ -804,10 +804,10 @@ static void draw_plate(const std::string &title, const std::string &text, float 
                           ImDrawFlags_RoundCornersLeft);
     } else {
         dl->AddRectFilled(p0, p1, color(.025f, .04f, .065f, .92f), 6 * scale);
-        dl->AddRectFilled(p0, ImVec2(p0.x + bar, p1.y), color(1, .72f, .3f, 1), 6 * scale, ImDrawFlags_RoundCornersLeft);
+        dl->AddRectFilled(p0, ImVec2(p0.x + bar, p1.y), color(.38f, .84f, 1.f, 1), 6 * scale, ImDrawFlags_RoundCornersLeft);
     }
     ImVec2 at_text(p0.x + bar + pad, p0.y + pad);
-    dl->AddText(font, size, at_text, color(1, .8f, .45f, 1), title.c_str(), nullptr, wrap);
+    dl->AddText(font, size, at_text, theme == THEME_BLUE ? color(.48f, .88f, 1.f, 1) : color(1, .8f, .45f, 1), title.c_str(), nullptr, wrap);
     ImVec4 ink = theme == THEME_BLUE ? ImVec4(.96f, .97f, 1, 1) : ImVec4(242 / 255.f, 216 / 255.f, 170 / 255.f, 1);
     dl->AddText(font, size, ImVec2(at_text.x, at_text.y + ts.y + gap), color(ink.x, ink.y, ink.z, 1), text.c_str(), nullptr, wrap);
 }

@@ -19,7 +19,12 @@
 //   MHGU_SKIP_LOG=1       every draw skipped for a building program / pipeline: its shaders and colour target
 //   MHGU_NO_PREWARM=1     don't translate the game's programs ahead of their first use (see "prewarm"; the ini's
 //                         [Performance] ShaderPrewarm = Off does the same)
+#if defined(__ANDROID__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 #ifdef __ANDROID__
+#include <sched.h>
+#include <stdio.h>
 #include <sys/resource.h>  // (setpriority: the shader workers below the game)
 #include <unistd.h>
 #endif
@@ -1359,7 +1364,9 @@ static int compile_workers(void) {
     if (e && atoi(e) > 0) return atoi(e) < 16 ? atoi(e) : 16;
     if (vk_gpu_powervr() || vk_gpu_maleoon()) return 1;
 #ifdef __ANDROID__
-    return 3;
+    // (Frost9) En Mali: 2 workers reducen picos de RAM en 4 GB y calor sin frenar el juego
+    extern bool vk_gpu_mali(void);
+    return vk_gpu_mali() ? 2 : 3;
 #else
 #ifdef _WIN32
     long n = SDL_GetNumLogicalCPUCores() / 2;
@@ -1443,6 +1450,57 @@ static void queue_caught_up(JobQueue *q) {
     atomic_store(&pc_start_done, 1);
 }
 
+#ifdef __ANDROID__
+// (Frost9) Detecta los nucleos eficientes (Cortex-A55) por frecuencia y fija ahi los workers de shaders/prewarm.
+// Compatible con Android 11 y futuras Custom ROMs Android 14+ sin pelearse con ADPF ni tocar los A75 del juego.
+static pthread_once_t frost9_little_once = PTHREAD_ONCE_INIT;
+static cpu_set_t frost9_little_mask;
+static int frost9_have_little;
+
+static void frost9_detect_little_cores(void) {
+    long ncpu = sysconf(_SC_NPROCESSORS_CONF);
+    if (ncpu <= 2) return;
+    if (ncpu > CPU_SETSIZE) ncpu = CPU_SETSIZE;
+    unsigned long freq[64];
+    int lim = (int)(ncpu < 64 ? ncpu : 64);
+    unsigned long min_f = ~0ul, max_f = 0;
+    for (int i = 0; i < lim; i++) {
+        freq[i] = 0;
+        char p[96];
+        snprintf(p, sizeof p, "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", i);
+        FILE *f = fopen(p, "r");
+        if (f) {
+            unsigned long v = 0;
+            if (fscanf(f, "%lu", &v) == 1 && v > 0) {
+                freq[i] = v;
+                if (v < min_f) min_f = v;
+                if (v > max_f) max_f = v;
+            }
+            fclose(f);
+        }
+    }
+    if (max_f == 0 || min_f >= max_f) return;
+    CPU_ZERO(&frost9_little_mask);
+    int count = 0;
+    for (int i = 0; i < lim; i++) {
+        if (freq[i] > 0 && freq[i] < max_f) {
+            CPU_SET(i, &frost9_little_mask);
+            count++;
+        }
+    }
+    if (count >= 2) {
+        frost9_have_little = 1;
+        LOG("[frost9] shader/prewarm workers -> %d little cores (%lu < %lu kHz)\n", count, min_f, max_f);
+    }
+}
+
+static void frost9_pin_little(void) {
+    if (getenv("MHGU_NO_LITTLE_PIN")) return;
+    pthread_once(&frost9_little_once, frost9_detect_little_cores);
+    if (frost9_have_little) sched_setaffinity(0, sizeof(frost9_little_mask), &frost9_little_mask);
+}
+#endif
+
 static void *worker(void *a) {
     JobQueue *q = a;
     {
@@ -1455,9 +1513,9 @@ static void *worker(void *a) {
 #ifdef _WIN32
     if (q == &compile_q) plat_thread_below_normal();
 #elif defined(__ANDROID__)
-    // (below the game too: the start's thousands of shaders kept every big core busy, the phone hot in its first minutes
-    // even on a Snapdragon 8 Gen 5, #91, #113; at nice 10 the scheduler gives them the efficient cores first)
-    if (q == &compile_q) setpriority(PRIO_PROCESS, (id_t)gettid(), 10);
+    // (Frost9) Baja prioridad + afinidad estricta a nucleos eficientes (A55) para shader y prewarm
+    setpriority(PRIO_PROCESS, (id_t)gettid(), q == &compile_q ? 12 : 15);
+    frost9_pin_little();
 #endif
     for (;;) {
         pthread_mutex_lock(&q->lock);

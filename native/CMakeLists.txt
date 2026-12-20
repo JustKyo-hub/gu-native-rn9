@@ -256,10 +256,12 @@ if(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
   target_compile_definitions(zigcc PRIVATE TOOLRUN_ZIG)
 endif()
 
-# ---- RN9 Helio G85 (Cortex-A75 + ARMv8.2-A dotprod/fp16) ----
+# ---- RN9 Helio G85 (Cortex-A75 + ARMv8.2-A dotprod/fp16 + ThinLTO) ----
 if(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
   set(RN9_OPT_FLAGS -O3 -march=armv8.2-a+dotprod+fp16 -mtune=cortex-a75)
-  target_compile_options(main PRIVATE ${RN9_OPT_FLAGS})
-  target_compile_options(mhgunet PRIVATE ${RN9_OPT_FLAGS})
+  target_compile_options(main PRIVATE ${RN9_OPT_FLAGS} $<$<COMPILE_LANGUAGE:C,CXX>:-flto=thin>)
+  target_link_options(main PRIVATE -flto=thin -Wl,--icf=safe)
+  set_property(SOURCE ${FSR}/src/ffx_fsr3_glsl.c APPEND PROPERTY COMPILE_OPTIONS "-fno-lto")
+  target_compile_options(mhgunet PRIVATE ${RN9_OPT_FLAGS} -flto=thin)
   target_compile_options(mhguffmpeg PRIVATE ${RN9_OPT_FLAGS})
 endif()
