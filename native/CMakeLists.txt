@@ -144,7 +144,7 @@ if(WIN32)  # (los del Makefile para Windows)
   target_compile_definitions(main PRIVATE _FILE_OFFSET_BITS=64 WIN32_LEAN_AND_MEAN NOMINMAX _CRT_RAND_S
                              _POSIX_THREAD_SAFE_FUNCTIONS)
 endif()
-target_compile_options(main PRIVATE $<$<COMPILE_LANGUAGE:C>:-O2 -g -fno-strict-aliasing -Wall -Wno-unused-function
+target_compile_options(main PRIVATE $<$<COMPILE_LANGUAGE:C>:-O3 -fno-strict-aliasing -Wall -Wno-unused-function
                        -Wno-unused-variable -Wno-unused-but-set-variable> -ffile-prefix-map=${S}=mhgu)
 if(MHGU_DEV)  # (test builds: files/env.txt, files/control.txt; a public build reads neither)
   target_compile_definitions(main PRIVATE MHGU_DEV=1)
@@ -254,4 +254,12 @@ if(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
   target_compile_definitions(pyrun PRIVATE TOOLRUN_PYTHON)
   target_link_libraries(pyrun PRIVATE dl)
   target_compile_definitions(zigcc PRIVATE TOOLRUN_ZIG)
+endif()
+
+# ---- RN9 Helio G85 (Cortex-A75 + ARMv8.2-A dotprod/fp16) ----
+if(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
+  set(RN9_OPT_FLAGS -O3 -march=armv8.2-a+dotprod+fp16 -mtune=cortex-a75)
+  target_compile_options(main PRIVATE ${RN9_OPT_FLAGS})
+  target_compile_options(mhgunet PRIVATE ${RN9_OPT_FLAGS})
+  target_compile_options(mhguffmpeg PRIVATE ${RN9_OPT_FLAGS})
 endif()

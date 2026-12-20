@@ -379,7 +379,7 @@ final class Updater {
     }
 
     // ---- the install
-    static final String ACTION_STATUS = "com.mhgu.recomp.UPDATE_STATUS";
+    static final String ACTION_STATUS = "com.mhgu.recomp.rn9.UPDATE_STATUS";
 
     /**
      * The APK into a PackageInstaller session, committed: Android asks the player, then UpdateReceiver hears. Returns the

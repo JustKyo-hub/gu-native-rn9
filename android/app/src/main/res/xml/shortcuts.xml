@@ -11,7 +11,7 @@
         android:shortcutLongLabel="@string/share_log">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.mhgu.recomp"
+            android:targetPackage="com.mhgu.recomp.rn9"
             android:targetClass="com.mhgu.recomp.LogShareActivity" />
     </shortcut>
 </shortcuts>

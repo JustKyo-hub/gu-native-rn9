@@ -1454,6 +1454,14 @@ static inline void range_set(int i, uint32_t lo, uint32_t hi) {
     __atomic_store_n(&ranges[i].hi, hi, __ATOMIC_RELAXED);
 }
 
+// (RN9) Mapa de bits de 256 bytes (2 MiB): descarta direcciones fuera de mods en O(1)
+#define OWN_SHIFT 8
+static uint8_t own_any[1u << (32 - OWN_SHIFT - 3)];
+static void own_mark(uint32_t lo, uint32_t hi) {
+    for (uint64_t k = lo >> OWN_SHIFT; lo < hi && k <= (uint64_t)(hi - 1) >> OWN_SHIFT; k++)
+        __atomic_fetch_or(&own_any[k >> 3], (uint8_t)(1u << (k & 7)), __ATOMIC_RELEASE);
+}
+
 void interp_add_range(uint32_t lo, uint32_t hi) {
     pthread_mutex_lock(&range_lock);
     const int n = nranges;
@@ -1482,6 +1490,7 @@ void interp_add_range(uint32_t lo, uint32_t hi) {
         for (int i = a + 1; i + gone < n; i++) range_set(i, ranges[i + gone].lo, ranges[i + gone].hi);
         __atomic_store_n(&nranges, n - gone, __ATOMIC_RELAXED);
     }
+    own_mark(lo, hi);
     __atomic_store_n(&range_seq, range_seq + 1, __ATOMIC_RELEASE);  // (even: done)
     pthread_mutex_unlock(&range_lock);
 }
@@ -1489,6 +1498,8 @@ void interp_add_range(uint32_t lo, uint32_t hi) {
 int interp_ranges_left(void) { return MAX_RANGES - __atomic_load_n(&nranges, __ATOMIC_ACQUIRE); }
 
 int interp_owns_range(uint32_t pc, uint32_t *lo, uint32_t *hi) {
+    uint32_t k = pc >> OWN_SHIFT;
+    if (!((__atomic_load_n(&own_any[k >> 3], __ATOMIC_RELAXED) >> (k & 7)) & 1)) return 0;
     for (;;) {
         const uint32_t seq = __atomic_load_n(&range_seq, __ATOMIC_ACQUIRE);
         if (seq & 1) continue;  // (a change going on: a few stores)
