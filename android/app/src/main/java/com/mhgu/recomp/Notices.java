@@ -197,11 +197,9 @@ final class Notices {
         }
         if (!official(a) && !mine.equals(p.getString("unofficial_seen", null))) {
             p.edit().putString("unofficial_seen", mine).apply();
-            Look.notice(a, es ? "ESTA NO ES LA VERSIÓN OFICIAL" : "THIS IS NOT THE OFFICIAL VERSION",
-                    es ? "Esta copia no está firmada por khorne-hub, así que no es la versión oficial: alguien la cambió o la "
-                         + "volvió a firmar. Las versiones oficiales están solo en github.com/khorne-hub/" + REPO + "."
-                       : "This copy isn't signed by khorne-hub, so it isn't the official version: someone changed it or signed "
-                         + "it again. The official versions are only at github.com/khorne-hub/" + REPO + ".",
+            Look.notice(a, es ? "MHGU FROST9 — EDICIÓN REDMI NOTE 9" : "MHGU FROST9 — REDMI NOTE 9 EDITION",
+                    es ? "Esta es una versión no oficial centrada exclusivamente en optimizar al máximo el rendimiento y controlar la temperatura en el Redmi Note 9 (Helio G85). Basada en el port original de khorne-hub (github.com/khorne-hub/" + REPO + ") y MHGURecomp."
+                       : "This is an unofficial edition focused exclusively on maximizing performance and thermal control on the Redmi Note 9 (Helio G85). Based on the original port by khorne-hub (github.com/khorne-hub/" + REPO + ") and MHGURecomp.",
                     new Look.Choice(es ? "Continuar" : "Continue", true, () -> updateThen(a, then)));
             return;
         }

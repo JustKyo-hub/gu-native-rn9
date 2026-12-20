@@ -37,8 +37,8 @@ public class ProfileZipActivity extends Activity {
     private static final String TAG = "MHGU";
     private static final int PICK = 1;
     private static final long MOST = 160L << 20;  // (a profile's .zip is far smaller: the runtime turns down past 128 MB)
-    private static final int WINE = Color.rgb(38, 18, 14), PANEL = Color.rgb(26, 12, 9), CREAM = Color.rgb(240, 228, 200);
-    private static final int GOLD = Color.rgb(226, 182, 92), BRONZE = Color.rgb(62, 38, 22), EDGE = Color.rgb(196, 150, 70);
+    private static final int WINE = Color.rgb(10, 15, 22), PANEL = Color.rgb(5, 8, 13), CREAM = Color.rgb(248, 251, 255);
+    private static final int GOLD = Color.rgb(104, 218, 255), BRONZE = Color.rgb(16, 32, 48), EDGE = Color.rgb(72, 192, 242);
     private static final int ALERT = Color.rgb(255, 150, 120);
 
     private boolean es, in;

@@ -442,9 +442,9 @@ void item_wheel_draw(float w, float h) {
     g_drawing = a > 0;
     if (a <= 0) return;
     item_wheel::Look &look = g_content.look;  // (the touch controls' colours: touch.cpp)
-    look.plate = IM_COL32(28, 20, 15, 255), look.plate_lit = IM_COL32(96, 40, 30, 255), look.rim = IM_COL32(112, 76, 34, 255);
-    look.gold = IM_COL32(222, 186, 96, 255), look.ink = IM_COL32(244, 232, 200, 255), look.dim = IM_COL32(186, 166, 140, 255);
-    look.glow = IM_COL32(255, 214, 92, 255);
+    look.plate = IM_COL32(10, 14, 20, 255), look.plate_lit = IM_COL32(24, 84, 124, 255), look.rim = IM_COL32(28, 76, 110, 255);
+    look.gold = IM_COL32(96, 214, 255, 255), look.ink = IM_COL32(248, 252, 255, 255), look.dim = IM_COL32(168, 194, 214, 255);
+    look.glow = IM_COL32(174, 242, 255, 255);
     item_wheel::Draw(ImGui::GetForegroundDrawList(), w, h, a, g_content, g_state);
 }
 

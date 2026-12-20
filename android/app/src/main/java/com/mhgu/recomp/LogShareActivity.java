@@ -42,8 +42,8 @@ public class LogShareActivity extends Activity {
     static final String EXTRA_CRASH = "crash";
     static final String EXTRA_WHY = "why";  // (what went wrong, when the runtime knows it: "file_cut")
     private static final String TAG = "MHGU";
-    private static final int WINE = Color.rgb(38, 18, 14), PANEL = Color.rgb(26, 12, 9), CREAM = Color.rgb(240, 228, 200);
-    private static final int GOLD = Color.rgb(226, 182, 92), BRONZE = Color.rgb(62, 38, 22), EDGE = Color.rgb(196, 150, 70);
+    private static final int WINE = Color.rgb(10, 15, 22), PANEL = Color.rgb(5, 8, 13), CREAM = Color.rgb(248, 251, 255);
+    private static final int GOLD = Color.rgb(104, 218, 255), BRONZE = Color.rgb(16, 32, 48), EDGE = Color.rgb(72, 192, 242);
     private static final int MAX_LOG = 2 << 20;  // (the end of each log: a debug session's can be large)
 
     private boolean es;

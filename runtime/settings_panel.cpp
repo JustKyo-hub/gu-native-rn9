@@ -267,10 +267,10 @@ struct Theme {
     ImU32 header;     // (game: the header band's colour)
 };
 const Theme &theme() {
-    static const Theme blue = {IM_COL32(6, 10, 17, 250),     IM_COL32(110, 217, 255, 255), IM_COL32(23, 33, 48, 255),
-                               IM_COL32(38, 71, 99, 255),    IM_COL32(41, 82, 117, 255),   IM_COL32(15, 23, 36, 255),
-                               IM_COL32(46, 102, 143, 255),  IM_COL32(111, 216, 255, 255), IM_COL32(111, 216, 255, 255),
-                               IM_COL32(244, 247, 252, 255), IM_COL32(178, 192, 208, 255), IM_COL32(132, 145, 160, 255),
+    static const Theme blue = {IM_COL32(6, 9, 14, 250),      IM_COL32(96, 216, 255, 255),  IM_COL32(14, 22, 34, 255),
+                               IM_COL32(26, 62, 92, 255),    IM_COL32(30, 78, 116, 255),   IM_COL32(10, 16, 26, 255),
+                               IM_COL32(32, 92, 136, 255),   IM_COL32(96, 216, 255, 255),  IM_COL32(168, 240, 255, 255),
+                               IM_COL32(250, 252, 255, 255), IM_COL32(184, 204, 222, 255), IM_COL32(132, 152, 170, 255),
                                IM_COL32(255, 184, 145, 255), IM_COL32(52, 72, 94, 255),    IM_COL32(13, 20, 31, 255),
                                false,                        3.f};
     static const Theme gold = {IM_COL32(34, 25, 19, 248),    IM_COL32(139, 97, 40, 255),   IM_COL32(251, 236, 206, 10),
@@ -579,13 +579,13 @@ void open_discord() {
 void switch_mark(ImDrawList *dl, const ImRect &r, bool on) {
     const Look k = touch_look();
     float line = s.m.line, in = line * 1.3f, side = r.GetHeight() - in * 2;
-    dl->AddRectFilled(r.Min, r.Max, on ? IM_COL32(58, 112, 40, 255) : IM_COL32(18, 12, 10, 230));
+    dl->AddRectFilled(r.Min, r.Max, on ? IM_COL32(24, 112, 160, 255) : IM_COL32(10, 15, 22, 235));
     dl->AddRect(r.Min, r.Max, on ? k.rule : k.edge, 0, 0, line * .7f);
     float x = on ? r.Max.x - in - side : r.Min.x + in;
     ImRect knob(x, r.Min.y + in, x + side, r.Max.y - in);
-    dl->AddRectFilled(knob.Min, knob.Max, on ? k.glow : IM_COL32(128, 108, 92, 255));
+    dl->AddRectFilled(knob.Min, knob.Max, on ? k.glow : IM_COL32(148, 170, 192, 255));
     dl->AddRect(knob.Min, knob.Max, IM_COL32(0, 0, 0, 170), 0, 0, std::max(1.f, line * .4f));
-    diamond(dl, knob.GetCenter(), side * .2f, on ? IM_COL32(28, 20, 15, 255) : IM_COL32(60, 48, 40, 255));
+    diamond(dl, knob.GetCenter(), side * .2f, on ? IM_COL32(8, 14, 22, 255) : IM_COL32(36, 48, 62, 255));
 }
 // The sections' marks in the column at the left (the MH4U port's the same), drawn as lines in col at c, about size
 // across: a controller, an eye, two crossed swords, two hunters, the smithy's hammer, a cog and a scroll
@@ -7567,12 +7567,12 @@ void draw_credits() {
     const Look k = touch_look();
     const Theme &th = theme();
     ImFont *font = ImGui::GetFont();
-    const char *title = app_title();
+    const char *title = "MHGU Frost9";
     const std::string lines[] = {
-        std::string(tr("Version")) + " " MHGU_VERSION "  \xC2\xB7  " + tr("by") + " khorne-hub",
-        tr("Free, made by fans"),
+        std::string(tr("Version")) + " " MHGU_VERSION "  \xC2\xB7  Redmi Note 9 (Helio G85)",
+        std::string("Port ") + tr("by") + " khorne-hub  \xC2\xB7  " + tr("Based on MHGURecomp"),
         std::string(tr("Official download:")) + " github.com/khorne-hub/gu-native",
-        tr("Based on MHGURecomp"),
+        tr("Free, made by fans"),
     };
     const char *warns[] = {tr("Only the links khorne-hub gives are official."),
                            tr("Got it elsewhere, paid for it or it has ads? It is not the official one.")};
@@ -7598,29 +7598,29 @@ void draw_credits() {
     // (the game's window: a wine-dark panel, a bronze edge, a gold rule inside and gold studs on its corners)
     dl->AddRectFilled(ImVec2(box.Min.x + line * 2, box.Min.y + line * 2), ImVec2(box.Max.x + line * 2, box.Max.y + line * 2),
                       fade(IM_COL32(0, 0, 0, 140), a));
-    dl->AddRectFilled(box.Min, box.Max, fade(IM_COL32(50, 25, 24, 246), a));
-    dl->AddRect(box.Min, box.Max, fade(IM_COL32(112, 76, 34, 255), a), 0, 0, line * 1.6f);
+    dl->AddRectFilled(box.Min, box.Max, fade(IM_COL32(8, 12, 18, 246), a));
+    dl->AddRect(box.Min, box.Max, fade(IM_COL32(34, 88, 122, 255), a), 0, 0, line * 1.6f);
     const float in = line * 3.2f;
-    const ImU32 gold = IM_COL32(222, 186, 96, 255);
+    const ImU32 gold = IM_COL32(96, 214, 255, 255);
     dl->AddRect(ImVec2(box.Min.x + in, box.Min.y + in), ImVec2(box.Max.x - in, box.Max.y - in), fade(gold, a * .75f), 0, 0, line * .7f);
     for (ImVec2 p : {box.Min, ImVec2(box.Max.x, box.Min.y), ImVec2(box.Min.x, box.Max.y), box.Max})
         diamond(dl, p, line * 2.6f, fade(gold, a));
     float y = box.Min.y + pad;
     ImVec2 ts = title_font()->CalcTextSizeA(tsz, FLT_MAX, 0, title);
-    shadow_text(dl, title_font(), tsz, ImVec2(std::floor(c.x - ts.x * .5f), y), fade(IM_COL32(255, 232, 84, 255), a), title);
+    shadow_text(dl, title_font(), tsz, ImVec2(std::floor(c.x - ts.x * .5f), y), fade(IM_COL32(138, 232, 255, 255), a), title);
     y += tsz + gap * 1.5f;
-    { // (a gold rule with a diamond in its middle)
+    { // (Frost9 cyan rule with diamond)
         const float half = std::min(w * .5f, f * 9);
         dl->AddLine(ImVec2(c.x - half, y), ImVec2(c.x - f * .6f, y), fade(gold, a * .6f), line * .7f);
         dl->AddLine(ImVec2(c.x + f * .6f, y), ImVec2(c.x + half, y), fade(gold, a * .6f), line * .7f);
         diamond(dl, ImVec2(c.x, y), f * .3f, fade(gold, a * .9f));
-        diamond(dl, ImVec2(c.x, y), f * .13f, fade(k.band, a));
+        diamond(dl, ImVec2(c.x, y), f * .13f, fade(IM_COL32(8, 12, 18, 255), a));
     }
     y += gap * 1.5f;
     for (int i = 0; i < 4; i++) {
         ImVec2 ls = font->CalcTextSizeA(f, FLT_MAX, 0, lines[i].c_str());
         shadow_text(dl, f, ImVec2(std::floor(c.x - ls.x * .5f), y),
-                    fade(i == 2 ? IM_COL32(236, 212, 44, 255) : IM_COL32(242, 238, 232, 255), a), lines[i].c_str());
+                    fade(i == 2 ? IM_COL32(110, 222, 255, 255) : IM_COL32(248, 252, 255, 255), a), lines[i].c_str());
         y += f + gap;
     }
     y += gap;

@@ -331,8 +331,8 @@ public class GameActivity extends SDLActivity {
     /** Los carteles del programa (SDL_ShowMessageBox) con los colores de las ventanas del juego. */
     @Override
     protected void messageboxCreateAndShow(Bundle args) {
-        final int wine = Color.rgb(38, 18, 14), cream = Color.rgb(240, 228, 200), gold = Color.rgb(226, 182, 92);
-        final int bronze = Color.rgb(62, 38, 22), edge = Color.rgb(196, 150, 70);
+        final int wine = Color.rgb(10, 15, 22), cream = Color.rgb(248, 251, 255), gold = Color.rgb(104, 218, 255);
+        final int bronze = Color.rgb(16, 32, 48), edge = Color.rgb(72, 192, 242);
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCancelable(false);

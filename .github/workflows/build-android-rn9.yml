@@ -1,4 +1,4 @@
-name: Compilar MHGU RN9 (Android)
+name: Compilar MHGU Frost9 (Android)
 
 on:
   workflow_dispatch:
@@ -18,7 +18,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Configurar Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -114,7 +114,7 @@ jobs:
           GAMELIB_ID=$( (cat tools/gen.py tools/lifter.py tools/neon.py tools/nso.py tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
                          runtime/cpu.h runtime/vfp.h runtime/neon_rt.h runtime/gamelib.h | tr -d '\r'; echo "$GENFLAGS") | sha256sum | cut -c1-16)
           SHADER_ID=$(cat runtime/nvn/maxwell/translate.c runtime/nvn/maxwell/shader.h | tr -d '\r' | sha256sum | cut -c1-16)
-          VERSION="$(cat VERSION 2>/dev/null || echo 1.2.1)-rn9"
+          VERSION="$(cat VERSION 2>/dev/null || echo 1.2.1)-frost9"
           echo "GAMELIB_ID=$GAMELIB_ID | SHADER_ID=$SHADER_ID | VERSION=$VERSION"
 
           cmake -S "$ROOT/native" -B "$OUT" -G Ninja \
@@ -138,25 +138,34 @@ jobs:
           ls -lh "$J"
 
       - name: Firmar y empaquetar APK Release
+        env:
+          KEYSTORE_B64: ${{ secrets.FROST9_KEYSTORE_B64 }}
         run: |
           set -e
-          keytool -genkeypair -v -keystore android/mhgu.keystore -alias rn9key \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass rn9pass123 -keypass rn9pass123 \
-            -dname "CN=MHGU RN9, O=JustKyo, C=VE"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > android/mhgu.keystore
+            keytool -list -keystore android/mhgu.keystore -storepass frost9pass123 > /dev/null
+            echo "Usando firma permanente Frost9"
+          else
+            keytool -genkeypair -v -keystore android/mhgu.keystore -alias frost9key \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass frost9pass123 -keypass frost9pass123 \
+              -dname "CN=MHGU Frost9, O=JustKyo, C=VE"
+            echo "Aviso: firma temporal (falta Secret FROST9_KEYSTORE_B64)"
+          fi
           cat << 'PROPS' > android/keystore.properties
-          storePassword=rn9pass123
-          keyAlias=rn9key
-          keyPassword=rn9pass123
+          storePassword=frost9pass123
+          keyAlias=frost9key
+          keyPassword=frost9pass123
           PROPS
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk ../MHGU-RN9-1.2.1.apk
-          ls -lh ../MHGU-RN9-1.2.1.apk
+          cp app/build/outputs/apk/release/app-release.apk ../MHGU-Frost9-1.2.1.apk
+          ls -lh ../MHGU-Frost9-1.2.1.apk
 
       - name: Subir APK lista para descargar
         uses: actions/upload-artifact@v4
         with:
-          name: MHGU-RN9-APK
-          path: MHGU-RN9-1.2.1.apk
+          name: MHGU-Frost9-APK
+          path: MHGU-Frost9-1.2.1.apk

@@ -43,7 +43,7 @@ public class UpdateActivity extends Activity {
     private static final String TAG = "MHGU";
     static final String EXTRA_MODE = "mode", EXTRA_IN_GAME = "in_game";
     // the app's colours (Look): the screen, the plate, its text
-    private static final int SCREEN = Look.PANEL, BOX = Look.WINE, INK = Look.CREAM, DIM = 0xff9a8a72;
+    private static final int SCREEN = Look.PANEL, BOX = Look.WINE, INK = Look.CREAM, DIM = 0xff9cb4c8;
 
     private enum State { CHECKING, CHECK_FAILED, UP_TO_DATE, NOT_OFFICIAL, AVAILABLE, NO_APK, CHANGES, DOWNLOADING, VERIFYING,
                          PERMISSION, BACKUP, CONFIRM, FAILED }

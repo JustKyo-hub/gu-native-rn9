@@ -41,8 +41,8 @@ import java.util.Locale;
 public class GameFolderActivity extends Activity {
     static final String EXTRA_CHANGE = "change";
     private static final int PICK = 1, READ = 2, BUILD = 3;
-    private static final int WINE = Color.rgb(38, 18, 14), PANEL = Color.rgb(26, 12, 9), CREAM = Color.rgb(240, 228, 200);
-    private static final int GOLD = Color.rgb(226, 182, 92), BRONZE = Color.rgb(62, 38, 22), EDGE = Color.rgb(196, 150, 70);
+    private static final int WINE = Color.rgb(10, 15, 22), PANEL = Color.rgb(5, 8, 13), CREAM = Color.rgb(248, 251, 255);
+    private static final int GOLD = Color.rgb(104, 218, 255), BRONZE = Color.rgb(16, 32, 48), EDGE = Color.rgb(72, 192, 242);
     private static final int ALERT = Color.rgb(255, 150, 120);
     private static final int MIN_FILES = 35000;  // (1.4.0 has 35531; the margin as in runtime/main.c)
     private static final byte[] BUILD_ID = {(byte) 0xfb, 0x08, (byte) 0xf1, (byte) 0xd2, 0x0f, (byte) 0xd1, 0x20, 0x4f};

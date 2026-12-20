@@ -21,8 +21,8 @@ import java.util.Locale;
 
 /** Ajustes -> Licencias: los textos de assets/licenses, con los colores de las ventanas del juego. */
 public class LicensesActivity extends Activity {
-    private static final int WINE = Color.rgb(38, 18, 14), CREAM = Color.rgb(240, 228, 200);
-    private static final int GOLD = Color.rgb(226, 182, 92), BRONZE = Color.rgb(62, 38, 22), EDGE = Color.rgb(196, 150, 70);
+    private static final int WINE = Color.rgb(10, 15, 22), CREAM = Color.rgb(248, 251, 255);
+    private static final int GOLD = Color.rgb(104, 218, 255), BRONZE = Color.rgb(16, 32, 48), EDGE = Color.rgb(72, 192, 242);
 
     @Override
     protected void onCreate(Bundle state) {

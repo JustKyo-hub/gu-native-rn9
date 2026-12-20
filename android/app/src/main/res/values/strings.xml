@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">MHGU RN9</string>
+    <string name="app_name">MHGU Frost9</string>
     <!-- the app icon's long press (res/xml/shortcuts.xml) -->
     <string name="share_log">Share log</string>
 </resources>

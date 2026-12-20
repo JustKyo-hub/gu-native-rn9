@@ -83,10 +83,10 @@ jclass device_stats_class(JNIEnv *env) {
 }
 #endif
 
-const ImU32 WINE = IM_COL32(50, 25, 24, 230), RED = IM_COL32(176, 34, 30, 255), MOSS = IM_COL32(80, 142, 54, 255),
-            GOLD = IM_COL32(222, 186, 96, 255), DIM = IM_COL32(222, 186, 96, 150), INK = IM_COL32(244, 232, 200, 255),
-            // (the FPS and the temperature: green, gold or red, lighter than the rules' to read well on the plate)
-            GOOD = IM_COL32(132, 204, 96, 255), BAD = IM_COL32(236, 84, 64, 255);
+const ImU32 WINE = IM_COL32(8, 12, 18, 232), RED = IM_COL32(72, 196, 248, 255), MOSS = IM_COL32(24, 72, 108, 255),
+            GOLD = IM_COL32(110, 218, 255, 255), DIM = IM_COL32(110, 218, 255, 160), INK = IM_COL32(250, 252, 255, 255),
+            // (Frost9 FPS/temp: mint green, frost cyan or alert red on obsidian)
+            GOOD = IM_COL32(118, 234, 162, 255), BAD = IM_COL32(255, 92, 82, 255);
 const char *const SEP = " \xC2\xB7 ";  // (U+00B7)
 
 // v with one decimal (or digits): a comma in Spanish
