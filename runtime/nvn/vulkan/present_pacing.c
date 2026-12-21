@@ -161,6 +161,9 @@ static int64_t deadline_ns(void) {  // (GameActivity.presentationDeadlineNs; 0: 
 
 // When the presents given a time reached the screen: the newest is the vsync grid's phase; one shown a vsync later than the
 // others a second time within 30 s raises the margin
+static int64_t frost9_base_margin = 0;
+static int64_t frost9_relax_at = 0;
+
 static void read_past(int64_t now) {
     pp.past_at = now;
     VkPastPresentationTimingGOOGLE t[16];
@@ -198,10 +201,18 @@ static void read_past(int64_t now) {
             if (pp.n_after == 32) LOG("[vk] present timing: the display reports frames %.1f ms after their slots\n", base / 1e6);
             bool again = late && pp.last_late && now - pp.last_late < 30000000000ll;
             if (late) pp.last_late = now;
-            if (again && now - pp.margin_at > 10000000000ll && pp.margin && pp.margin < 3 * per) {
+            if (again && now - pp.margin_at > 10000000000ll && pp.margin && pp.margin < 2 * per) {
                 pp.last_late = 0;
-                pp.margin = pp.margin + 2000000 < 3 * per ? pp.margin + 2000000 : 3 * per;
+                pp.margin = pp.margin + 2000000 < 2 * per ? pp.margin + 2000000 : 2 * per;
+                pp.margin_at = now;
+                frost9_relax_at = now;
                 LOG("[vk] present timing: a frame %.1f ms late, the margin is now %.1f ms\n", (shown - slot - base) / 1e6, pp.margin / 1e6);
+            } else if (!late && frost9_base_margin > 0 && pp.margin > frost9_base_margin
+                       && (!pp.last_late || now - pp.last_late > 10000000000ll)
+                       && now - frost9_relax_at > 5000000000ll) {
+                pp.margin = pp.margin - 2000000 > frost9_base_margin ? pp.margin - 2000000 : frost9_base_margin;
+                frost9_relax_at = now;
+                LOG("[frost9] present timing: margin relaxed to %.1f ms\n", pp.margin / 1e6);
             }
             break;
         }
@@ -228,8 +239,10 @@ void vk_pacing_present(VkPresentInfoKHR *pi, bool new_frame) {
     if (margin_env == (const char *)1) margin_env = getenv("MHGU_PRESENT_MARGIN");
     if (period > 0 && (!pp.margin || llabs(period - pp.margin_period) > period / 20)) {  // (worked out again at a new rate)
         int64_t d = deadline_ns(), m = margin_env ? atoll(margin_env) * 1000 : d > 0 ? d + 4000000 : 2 * period;
-        if (!margin_env) m = m < period / 2 ? period / 2 : m > 3 * period ? 3 * period : m;
+        if (!margin_env) m = m < period / 2 ? period / 2 : m > 2 * period ? 2 * period : m;
         pp.margin = m, pp.margin_period = period, pp.margin_at = now;
+        frost9_base_margin = m;
+        frost9_relax_at = now;
         LOG("[vk] present timing: the display's vsync every %.2f ms, presentation deadline %.1f ms, margin %.1f ms\n",
             period / 1e6, d / 1e6, m / 1e6);
     }
