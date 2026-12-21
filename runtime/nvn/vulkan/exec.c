@@ -1007,13 +1007,14 @@ static uint64_t vc_budget(void) {
 static uint64_t vc_ceiling(void) {
     uint64_t b = VC_BUDGET;
 #ifdef __ANDROID__
-    uint64_t top = 384ull << 20;
+    // (Frost9) En equipos de <= 4 GB limitar el techo a 256 MB evita picos TRIM_MEMORY_CRITICAL sin afectar menus
+    uint64_t top = (vk_ram_mb() <= 4400 ? 256ull : 384ull) << 20;
     return b >= top ? b : b * 2 < top ? b * 2 : top;
 #else  // (a desktop keeps 384 MB: vc_trim, which brings it back, is a phone's)
     return b;
 #endif
 }
-#define VC_IDLE_NS 20000000000ull
+#define VC_IDLE_NS 10000000000ull
 #define VC_FULL_NS 2000000000ull
 #ifdef __ANDROID__
 #define VC_SLICE (2ull << 20)
