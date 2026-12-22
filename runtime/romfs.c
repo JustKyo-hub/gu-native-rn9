@@ -30,6 +30,7 @@ typedef struct {
     Dir *parent;
     char *rpath;        // path inside the RomFS
     _Atomic bool listed;  // (its size from the list kept between starts: checked when the game first opens it)
+    bool partial;         // (Frost9) archivo .arc de nativeNX/partial/ para fusionar sobre el original
 } File;
 struct Dir {
     char *name;
@@ -286,6 +287,53 @@ static Dir *scan(const char *path, const char *name, int depth) {
 
 // overlay `src` onto `dst`: its files replace or join dst's, its folders merge. Names match in any case (a mod's
 // nativenx/ is the game's nativeNX/: Windows doesn't tell them apart either); the game's own spelling stays.
+static Dir *find_dir_ci(Dir *d, const char *name) {
+    if (!d) return NULL;
+    for (int i = 0; i < d->ndirs; i++)
+        if (!strcasecmp(d->dirs[i]->name, name)) return d->dirs[i];
+    return NULL;
+}
+
+static bool keep_partial(Dir *dst, Dir *src, int *dropped) {
+    if (!dst || !src) return false;
+    int kf = 0, kd = 0;
+    for (int i = 0; i < src->nfiles; i++) {
+        File *f = src->files[i];
+        size_t nl = strlen(f->name);
+        int k = 0;
+        while (k < dst->nfiles && strcasecmp(dst->files[k]->name, f->name)) k++;
+        if (k < dst->nfiles && nl > 4 && !strcasecmp(f->name + nl - 4, ".arc")) {
+            f->partial = true;
+            src->files[kf++] = f;
+        } else {
+            if (*dropped < 3)
+                LOG("[mods] %s: left out (only archives the game has merge from nativeNX/partial/)\n", f->path);
+            (*dropped)++;
+        }
+    }
+    src->nfiles = kf;
+    for (int i = 0; i < src->ndirs; i++) {
+        Dir *sub = find_dir_ci(dst, src->dirs[i]->name);
+        if (keep_partial(sub, src->dirs[i], dropped)) src->dirs[kd++] = src->dirs[i];
+    }
+    src->ndirs = kd;
+    return kf || kd;
+}
+
+static Dir *take_partial(Dir *mod) {
+    Dir *nx = find_dir_ci(mod, "nativeNX");
+    if (!nx) return NULL;
+    for (int i = 0; i < nx->ndirs; i++) {
+        if (!strcasecmp(nx->dirs[i]->name, "partial")) {
+            Dir *p = nx->dirs[i];
+            memmove(&nx->dirs[i], &nx->dirs[i + 1], sizeof *nx->dirs * (size_t)(nx->ndirs - i - 1));
+            nx->ndirs--;
+            return p;
+        }
+    }
+    return NULL;
+}
+
 static int merge(Dir *dst, Dir *src) {
     int changed = 0;
     for (int i = 0; i < src->nfiles; i++) {
@@ -297,10 +345,13 @@ static int merge(Dir *dst, Dir *src) {
             d->listed = false;  // (the mod's file, or both's archive: listed now, its size known)
             size_t nl = strlen(f->name);
             char merged[1200];
-            if (d->orig && nl > 4 && !strcasecmp(f->name + nl - 4, ".arc") &&
-                arc_merge(d->orig, d->path, f->path, merged, sizeof merged)) {  // (two mods' archives: both's changes)
+            bool is_arc = nl > 4 && !strcasecmp(f->name + nl - 4, ".arc");
+            bool do_merge = is_arc && (d->orig || f->partial || arc_partial(d->path, f->path));
+            if (do_merge &&
+                arc_merge(d->orig ? d->orig : d->path, d->path, f->path, merged, sizeof merged)) {
                 struct stat st;
                 if (!stat(merged, &st)) {
+                    if (!d->orig) d->orig = strdup(d->path);
                     free(d->path);
                     d->path = strdup(merged);
                     d->size = (uint64_t)st.st_size;
@@ -331,6 +382,20 @@ static int merge(Dir *dst, Dir *src) {
         changed += merge(dst->dirs[k], s);
     }
     return changed;
+}
+
+static void apply_partial(Dir *root, Dir *p, const char *mod) {
+    Dir *nx = find_dir_ci(root, "nativeNX");
+    if (!nx) return;
+    if (p->ndirs > 1) qsort(p->dirs, (size_t)p->ndirs, sizeof *p->dirs, by_name_dir);
+    for (int i = 0; i < p->ndirs; i++) {
+        int dropped = 0;
+        int n = keep_partial(nx, p->dirs[i], &dropped) ? merge(nx, p->dirs[i]) : 0;
+        LOG("[romfs] mod %s: nativeNX/partial/%s: %d archive(s) merged over the game's\n",
+            mod, p->dirs[i]->name, n);
+        if (dropped > 3)
+            LOG("[mods] (%d files left out of nativeNX/partial/%s in all)\n", dropped, p->dirs[i]->name);
+    }
 }
 
 static void sort_tree(Dir *d) {
@@ -729,9 +794,11 @@ static bool build(RomfsImage *im, const char *base_dir, const char *const *overl
 #endif
     if (game) own_bytes(root, 0, false, &own, &movies);
     int unread_own = g_unread - unread0;
+    if (noverlays) arc_check_load();
     for (int i = 0; i < noverlays; i++) {
         Dir *o = scan(overlays[i], "", 0);
         if (!o) continue;
+        Dir *part = take_partial(o);
         int files = 0, tex = 0;
         uint64_t bytes = 0, tex_bytes = 0;
         mod_bytes(o, &files, &bytes, &tex, &tex_bytes);
@@ -740,7 +807,9 @@ static bool build(RomfsImage *im, const char *base_dir, const char *const *overl
         if (tex) LOG(", %d of them textures (%.1f MB as files; the GPU memory they take grows as they are drawn: the [mem] lines)",
                      tex, tex_bytes / 1048576.0);
         LOG("\n");
+        if (part) apply_partial(root, part, overlays[i]);
     }
+    if (noverlays) arc_check_save();
     sort_tree(root);
     Lists l = {0};
     l.dirs = malloc(sizeof *l.dirs * (l.cd = 64));

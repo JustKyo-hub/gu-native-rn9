@@ -153,7 +153,49 @@ static int retarget(uint32_t a, uint32_t *w) {
     }
     if (!loader_moved(a + v, 0x1000, &shift)) return 0;
     *w = v + (uint32_t)shift;
-    return 1;
+    return 2;
+}
+
+// (Frost9) Mantener los saltos movidos en memoria como los escribio el mod (para plugins Forge) y ejecutarlos retargeteados
+typedef struct { uint32_t addr, mem, run; } MovedWord;
+static MovedWord *moved_words;
+static int nmoved_words, moved_cap;
+
+static void moved_word_add(uint32_t addr, uint32_t mem, uint32_t run) {
+    for (int i = 0; i < nmoved_words; i++)
+        if (moved_words[i].addr == addr) {
+            moved_words[i].mem = mem, moved_words[i].run = run;
+            return;
+        }
+    if (nmoved_words == moved_cap) {
+        int ncap = moved_cap ? moved_cap * 2 : 256;
+        MovedWord *nw = realloc(moved_words, (size_t)ncap * sizeof *moved_words);
+        if (!nw) return;
+        moved_words = nw, moved_cap = ncap;
+    }
+    moved_words[nmoved_words++] = (MovedWord){addr, mem, run};
+}
+
+static int moved_word_cmp(const void *a, const void *b) {
+    uint32_t x = ((const MovedWord *)a)->addr, y = ((const MovedWord *)b)->addr;
+    return x < y ? -1 : x > y;
+}
+
+bool mods_code_word(uint32_t pc, uint32_t *w) {
+    if (!nmoved_words) return false;
+    int lo = 0, hi = nmoved_words - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        const MovedWord *m = &moved_words[mid];
+        if (m->addr == pc) {
+            if (*w != m->mem) return false;
+            *w = m->run;
+            return true;
+        }
+        if (m->addr < pc) lo = mid + 1;
+        else hi = mid - 1;
+    }
+    return false;
 }
 
 // The patches of main's and sdk's code: the bytes go into memory now (jumps and offsets into a subsdk retargeted),
@@ -166,13 +208,15 @@ void mods_patch_code(void) {
         const Module *m = p->m;
         uint32_t a = m->base + p->off;
         for (uint32_t k = (4 - (a & 3)) & 3; k + 4 <= p->len; k += 4) {
-            uint32_t w;
+            uint32_t w, mem;
             memcpy(&w, p->bytes + k, 4);
+            mem = w;
             int r = retarget(a + k, &w);
             if (r < 0) LOG("[mods] %s: %s: the jump at %s+%x into a moved subsdk can't be encoded there (left as it is)\n",
                            p->mod, p->file, m->name, a + k - m->base);
             moved += r > 0, failed += r < 0;
-            memcpy(p->bytes + k, &w, 4);
+            if (r == 1) moved_word_add(a + k, mem, w);
+            else memcpy(p->bytes + k, &w, 4);
         }
         memcpy(G2H(a), p->bytes, p->len);
         uint32_t last = 0, text_end = m->base + m->text_off + m->text_size;
@@ -201,6 +245,7 @@ void mods_patch_code(void) {
         LOG("\n");
         words = fns = moved = failed = refused = 0;
     }
+    if (nmoved_words) qsort(moved_words, (size_t)nmoved_words, sizeof *moved_words, moved_word_cmp);
     free(pending);
     pending = NULL, npending = pending_cap = 0;
 }

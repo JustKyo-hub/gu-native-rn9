@@ -309,7 +309,7 @@ bool dispatch_interpret_inside(uint32_t pc) {
 }
 
 // ---- the original first words of hooked entries (rt.h)
-#define MAX_KEPT 1024
+#define MAX_KEPT 4096  // (Frost9) ampliado para mods con muchos hooks
 static struct { uint32_t addr, w[2]; } kept[MAX_KEPT];
 static volatile int nkept;
 static pthread_mutex_t kept_lock = PTHREAD_MUTEX_INITIALIZER;

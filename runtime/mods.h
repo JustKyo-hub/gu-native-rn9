@@ -14,6 +14,7 @@
 // comments) picks and orders them instead; a folder whose name starts with '_' is skipped. A list the Mods tab of the
 // settings menu wrote also loads a folder it doesn't mention (a mod added since), after the listed ones.
 #pragma once
+#include <stdbool.h>
 #include <stdint.h>
 
 struct Module;
@@ -24,6 +25,7 @@ void mods_make_dir(void);  // creates an empty mods/ (standalone: shows players 
 int mods_romfs_layers(const char **out, int max);  // host folders to layer over the RomFS, in order
 void mods_patch_module(struct Module *m, const uint8_t build_id[32]);  // exefs patches for a loaded module
 void mods_patch_code(void);  // then the patches of main's and sdk's code: once the dispatch tables are set up
+bool mods_code_word(uint32_t pc, uint32_t *w);  // (Frost9) saltos retargeteados compatibles con plugins Forge
 // Bytes of a mod's whole module that differ from the game's (loader.c), applied as a patch; counts: data, code, outside
 void mods_patch_bytes(struct Module *m, const char *mod, const char *file, uint32_t off, const uint8_t *bytes, uint32_t len,
                       int counts[3]);

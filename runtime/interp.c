@@ -1528,13 +1528,18 @@ int interp_owns(uint32_t pc) {
 
 // The instruction at pc. The first two words of a hooked game function may be a Forge hook's jump to its detour
 // (written over them in guest memory): there the hook's kept words are the function's own code (fnhook_keep_entry).
+extern bool mods_code_word(uint32_t pc, uint32_t *w);
 static uint32_t code_word(uint32_t pc) {
     uint32_t w;
     if (pc >= 4 && pc < HLE_BASE && (((g_fnhook[pc >> 5] >> ((pc >> 2) & 7)) & 1) ||
                                      ((g_fnhook[(pc - 4) >> 5] >> (((pc - 4) >> 2) & 7)) & 1)) &&
-        fnhook_entry_word(pc, &w))
+        fnhook_entry_word(pc, &w)) {
+        mods_code_word(pc, &w);
         return w;
-    return LD32(pc);
+    }
+    w = LD32(pc);
+    mods_code_word(pc, &w);
+    return w;
 }
 
 // Calls out of the interpreted code run the callee through rt_dispatch (recompiled code returns by returning, not
