@@ -324,6 +324,7 @@ void fnhook_keep_entry(uint32_t addr, uint32_t w0, uint32_t w1) {
         __atomic_store_n(&nkept, n + 1, __ATOMIC_RELEASE);
     }
     pthread_mutex_unlock(&kept_lock);
+    interp_code_changed();
 }
 
 bool fnhook_entry_word(uint32_t pc, uint32_t *w) {
@@ -362,7 +363,7 @@ static int hook_find(uint32_t addr) {  // its index in hooks[], -1 none
 static bool hook_table_full(void) { return __atomic_load_n(&nhooks, __ATOMIC_ACQUIRE) >= MAX_HOOKS; }
 // The next entry of this function runs it (the hook's original). Kept in the Cpu's spare bytes, not in a __thread
 // variable (emulated TLS on Android 9): each guest thread has its own Cpu.
-#define CPU_BYPASS 8
+#define CPU_BYPASS 72  // (Frost9) desplazado fuera de JO_RET..JO_END del JIT en Cpu._pad
 static inline uint32_t hook_bypass(const Cpu *c) { uint32_t v; memcpy(&v, c->_pad + CPU_BYPASS, 4); return v; }
 static inline void set_hook_bypass(Cpu *c, uint32_t v) { memcpy(c->_pad + CPU_BYPASS, &v, 4); }
 
@@ -391,12 +392,20 @@ bool fnhook_set(uint32_t addr, uint32_t detour) {
     if (detour) __atomic_fetch_or(&g_fnhook[addr >> 5], bit, __ATOMIC_RELEASE);
     else __atomic_fetch_and(&g_fnhook[addr >> 5], (uint8_t)~bit, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&hook_lock);
+    interp_code_changed();
     return true;
 }
 
 uint32_t fnhook_get(uint32_t addr) {
     int i = hook_find(addr);
     return i < 0 ? 0 : __atomic_load_n(&hooks[i].detour, __ATOMIC_ACQUIRE);
+}
+
+bool fnhook_diverts(uint32_t addr, uint32_t at) {
+    uint32_t stubs = __atomic_load_n(&interp_stubs, __ATOMIC_ACQUIRE);
+    if (stubs && at - stubs < MAX_INTERP_FNS * 8) return false;
+    uint32_t d = fnhook_get(addr);
+    return d && !(stubs && d - stubs < MAX_INTERP_FNS * 8);
 }
 
 int fnhook_enter(Cpu *c, uint32_t addr) {
@@ -475,7 +484,7 @@ static void interp_entry(Cpu *c) { interp_run(c); }
 // cache is only the fallback for a Cpu that has none.
 #define DCACHE 4096
 typedef struct { uint32_t addr; GuestFn fn; } DEntry;
-#define CPU_DCACHE 0  // _pad offset: this thread's cache (DEntry *); CPU_BYPASS (above) is at 8
+#define CPU_DCACHE 64  // (Frost9) desplazado fuera de JO_RET..JO_END del JIT; CPU_BYPASS esta en 72
 static __thread DEntry dcache_tls[DCACHE];
 static __attribute__((noinline)) DEntry *dc_tls(void) { return dcache_tls; }
 static inline DEntry *dc_of(Cpu *c) {
