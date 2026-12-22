@@ -98,7 +98,23 @@ static const char *in_path(IpcReq *req, int i) {
 }
 
 static void host_path(HostFs *fs, const char *p, char *out, size_t n) {
-    snprintf(out, n, "%s%s%s", fs->root, p[0] == '/' ? "" : "/", p);
+    // (Frost9) Normalizar "//" y "." como Switch/LibHac para evitar duplicados en el journal de guardado
+    char rel[1024];
+    size_t r = 0;
+    for (const char *part = p; *part;) {
+        size_t len = strcspn(part, "/");
+        if (len && !(len == 1 && part[0] == '.')) {
+            if (r && r + 1 < sizeof rel) rel[r++] = '/';
+            if (r + len < sizeof rel) {
+                memcpy(rel + r, part, len);
+                r += len;
+            }
+        }
+        part += len;
+        if (*part) part++;
+    }
+    rel[r] = 0;
+    snprintf(out, n, "%s/%s", fs->root, rel);
 }
 
 static uint32_t errno_result(void) {

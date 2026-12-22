@@ -1689,7 +1689,7 @@ static bool frame_begin(void) {
 #endif
     int w, h;
     SDL_GetWindowSizeInPixels(ui_window(), &w, &h);
-    if (!w || !h) return false;  // minimised
+    if (!w || !h || (SDL_GetWindowFlags(ui_window()) & SDL_WINDOW_MINIMIZED)) return false;  // minimised (Frost9)
     // All GPU mutations happen here under vk_lock(), after resolving the old
     // scene. Existing attachment caches defer old image destruction safely.
     int msaa = config_live_msaa();
@@ -1715,6 +1715,7 @@ static bool frame_begin(void) {
     if (HITCH_ON) hitch_add(HC_ACQUIRE, plat_now_ns() - t0, 0);
     if (r == VK_ERROR_OUT_OF_DATE_KHR) {
         recreate_swapchain();
+        if (!g_vk.swapchain) return false;  // (Frost9) evitar acquire sin surface tras minimizar
         r = vkAcquireNextImageKHR(g_vk.dev, g_vk.swapchain, UINT64_MAX, acquire_sem[slot], VK_NULL_HANDLE, &cur_frame.image);
     }
     if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) { LOG("[vk] acquire failed: %d\n", r); return false; }

@@ -47,6 +47,7 @@ void guimark_init(void);  // the HUD's markers over the world (bubbles, quest ic
 void limiter_init(void);  // (MHGU_PERF_LIMITER, on by default) the engine's frame limiter sleeps to its frame's time (runtime/hle/limiter.c)
 void inflate_init(void);
 void fastload_init(void);  // (RN9: cargas rapidas en solitario, de morerokk)  // zlib's inflate_fast as host code: archives decompress faster (runtime/hle/inflate.c)
+void partmodel_init(void);  // (Frost9: reintento automatico de carga de archivos y armaduras, de morerokk)
 void movelog_init(void);  // (debug) MHGU_LOG_MOVES: the player's command table changes (runtime/hle/movelog.c)
 void quickhunt_init(void);  // (debug) MHGU_QUICKHUNT: start-up straight into a quest (runtime/hle/quickhunt.c)
 void emtrace_init(void);  // (debug) MHGU_EMTRACE: large monster actions and their durations (runtime/hle/emtrace.c)

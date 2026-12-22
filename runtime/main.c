@@ -98,6 +98,7 @@ static void boot(const char *root) {
     limiter_init();  // (MHGU_PERF_LIMITER: the frame limiter sleeps instead of turning on the clock: runtime/hle/limiter.c)
     inflate_init();
     fastload_init();  // (RN9: transiciones rapidas en solitario)  // (zlib's inflate_fast as host code, for loading: runtime/hle/inflate.c)
+    partmodel_init();  // (Frost9: reintento de archivos/armaduras fallidos al cargar)
     movelog_init();  // (debug, MHGU_LOG_MOVES: runtime/hle/movelog.c)
     quickhunt_init();  // (debug, MHGU_QUICKHUNT: runtime/hle/quickhunt.c)
     camjit_init();  // (FSR: the main camera and its jitter: runtime/hle/camera_jitter.c)
