@@ -154,7 +154,8 @@ static void perf_init(void) {
     perf.texscan = perf_switch("TEXSCAN", all), perf.textime = perf_switch("TEXTIME", all);
     perf.pipememo = perf_switch("PIPEMEMO", all), perf.lazyidx = perf_switch("LAZYIDX", all);
     perf.idxcopy = perf_switch("IDXCOPY", all);
-    perf.dynubo = perf_switch("DYNUBO", vk_v11_switches() == V11_ALL);  // (a Vulkan 1.1 driver: by its GPU, device.c)
+    int v11_fam = vk_v11_switches();
+    perf.dynubo = perf_switch("DYNUBO", v11_fam == V11_ALL || v11_fam == V11_NONE);  // (Frost9: activo por defecto en Mali 1.1)
     perf_check = perf_switch("CHECK", false);
     perf_dump_verbose = getenv("MHGU_DUMP_VERBOSE") != NULL, perf_tex_log = getenv("MHGU_TEX_LOG") != NULL;
     vk_perf_textime = perf.textime;
@@ -893,13 +894,15 @@ static void staging_trim(void) {
     bool kick = atomic_exchange_explicit(&g_lowmem_kick, false, memory_order_acq_rel);
     bool low_evt = kick || now < atomic_load_explicit(&g_lowmem_until_ns, memory_order_relaxed);
     if (!on || (now < next && !trim_now && !kick) || nchunks <= 1) return;
-    next = now + 1000000000ull;
-    uint64_t done = vk_completed_seq(), freed = 0, idle = trim_now ? 0 : low_evt ? 500000000ull : memory_short(now) ? 1500000000ull : STAGING_IDLE_NS;
+    next = now + (nchunks > 2 ? 500000000ull : 1000000000ull);
+    bool shrt = memory_short(now);
+    uint64_t done = vk_completed_seq(), freed = 0, idle = trim_now ? 0 : low_evt ? 300000000ull : shrt ? 1200000000ull : STAGING_IDLE_NS;
     int n = 0;
     const int most = trim_now || !vk_pvr_gentle_trim() ? nchunks : 1;  // (a PowerVR: one chunk a turn, vk_pvr_gentle_trim)
     for (int i = nchunks - 1; i >= 0 && nchunks > 1 && n < most; i--) {
         Chunk *c = &chunks[i];
-        if (i == active || c->seq > done || now - c->picked_ns < idle) continue;
+        uint64_t wait_ns = (nchunks > 2 && (shrt || low_evt)) ? 300000000ull : idle;  // (Frost9) soltar rapido chunks de rafaga (>32 MB)
+        if (i == active || c->seq > done || now - c->picked_ns < wait_ns) continue;
         freed += c->size, n++;
         atomic_fetch_sub_explicit(&staging_bytes, c->size, memory_order_relaxed);
         atomic_fetch_sub_explicit(&staging_n, 1, memory_order_relaxed);
@@ -1868,7 +1871,8 @@ void vk_exec_init(void) {
     perf_init();
     st_defaults();
     // (a Vulkan 1.1 driver: by its GPU, as the translator's VSTRIM, device.c vk_v11_switches)
-    bool on = vk_v11_switches() == V11_ALL;
+    int fam = vk_v11_switches();
+    bool on = fam == V11_ALL || fam == V11_NONE;  // (Frost9: RODEPTH, SHADOW_CLEAR y FXAA_COPYDRAW activos en Mali 1.1)
     perf.rodepth = perf_env("MHGU_PERF_RODEPTH", on ? 1 : 0);
     perf.shadow_clear = perf_env("MHGU_PERF_SHADOW_CLEAR", on ? 2 : 0);
     // (1.1) And on a PowerVR: FXAA Off's copy of each frame went to its driver's transfer queue, which after a minute or two

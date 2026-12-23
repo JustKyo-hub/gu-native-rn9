@@ -2046,8 +2046,9 @@ void vk_fsr_init(void) {
     logging = getenv("MHGU_FSR_LOG") != NULL;  // (plain scaling too: where the HUD starts)
     // (unset: 3; a Vulkan 1.1 driver by its GPU, device.c vk_v11_switches)
     // (1.1: a PowerVR's H' drawn too, not blitted: its transfer queue refused submissions, exec.c vk_exec_init)
+    int v11_fam = vk_v11_switches();
     hud_fuse = getenv("MHGU_PERF_HUDSTART_FUSE") ? atoi(getenv("MHGU_PERF_HUDSTART_FUSE"))
-               : vk_v11_switches() == V11_ALL                                         ? 3
+               : (v11_fam == V11_ALL || v11_fam == V11_NONE)                          ? 3
                : vk_gpu_powervr()                                                     ? 2
                                                                                       : 0;
     if (hud_fuse) LOG("[perf] MHGU_PERF_HUDSTART_FUSE=%d\n", hud_fuse);
