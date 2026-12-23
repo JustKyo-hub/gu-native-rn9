@@ -703,7 +703,11 @@ VkDescriptorSet vk_alloc_set(VkDescriptorSetLayout layout) {
 // chunk took 31-40 ms on an RX 6800 XT (its memory zeroed and mapped; render thread, vk_lock held: MHGU_HITCHLOG's
 // staging-chunk), and a hunt had made 3.
 //   MHGU_VK_STAGING=<n>   chunks made at start-up (default 4; 0: none, each made when needed)
+#ifdef __ANDROID__
+#define CHUNK_SIZE (16ull << 20)  // (Frost9) 16 MB en Android para bajar picos de RAM y proteger Bluetooth
+#else
 #define CHUNK_SIZE (32ull << 20)
+#endif
 #define CHUNKS_AHEAD 4
 typedef struct { VkBuffer buf; VmaAllocation mem; uint8_t *ptr; uint64_t size, used, seq, picked_ns; } Chunk;
 static Chunk *chunks;

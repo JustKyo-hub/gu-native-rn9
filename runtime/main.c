@@ -208,9 +208,13 @@ static void android_env(void) {
         struct stat sb;
         snprintf(ctl, sizeof ctl, "%s/control.txt", ext);
         if (!getenv("MHGU_CONTROL") && stat(ctl, &sb) == 0) setenv("MHGU_CONTROL", ctl, 0);
+#endif
+    // (Frost9) leer env.txt tambien en Release
+    {
+        char env_ctl[1100];
         // (testing) env.txt there: NAME=value lines, the environment a desktop run would be given (MHGU_QUICKHUNT...)
-        snprintf(ctl, sizeof ctl, "%s/env.txt", ext);
-        FILE *f = fopen(ctl, "r");
+        snprintf(env_ctl, sizeof env_ctl, "%s/env.txt", ext);
+        FILE *f = fopen(env_ctl, "r");
         char line[1024];
         while (f && fgets(line, sizeof line, f)) {
             line[strcspn(line, "\r\n")] = 0;
@@ -218,7 +222,7 @@ static void android_env(void) {
             if (line[0] != '#' && eq && eq != line) *eq = 0, setenv(line, eq + 1, 1);
         }
         if (f) fclose(f);
-#endif
+    }
     }
     Dl_info di;
     if (!getenv("MHGU_GAME_LIB") && dladdr((void *)android_env, &di) && di.dli_fname) {
