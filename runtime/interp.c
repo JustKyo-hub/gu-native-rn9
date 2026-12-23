@@ -1903,7 +1903,7 @@ uint32_t interp_exec_op(Cpu *c, uint32_t pc, uint32_t w, int *link) {
 
 #define BLOCK_MAX 32
 #define BLOCK_SLOTS 4096
-#define BLOCK_ARENA (2u << 20)
+#define BLOCK_ARENA (1u << 20)  // (Frost9) 1 MB para respaldo del interprete
 // A block also remembers the last two blocks the run went on to inside interpreted code (link_pc 0: none), so a loop
 // or a call within the interpreted code skips the slot lookup and interp_owns. Links only point at blocks built since
 // the last drop (a drop clears the slots, and a block that links is reachable only from them).

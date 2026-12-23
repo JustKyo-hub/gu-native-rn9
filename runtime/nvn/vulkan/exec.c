@@ -840,18 +840,27 @@ VkSpan vk_transient(uint64_t size, uint64_t align) {
 // in order, so the ones it needs every frame stay, and those a burst made (an area's textures, decoded on a Mali to 4 to
 // 8 times their size) don't stay for good (#59, #156: a 2.8 GB phone closed by Android). One is always kept.
 // MHGU_VK_STAGING_TRIM=0: kept for good, as before.
-#define STAGING_IDLE_NS 8000000000ull
+#define STAGING_IDLE_NS 4000000000ull  // (Frost9) devolver chunks burst en 4 s en vez de 8 s
 
 #ifdef __ANDROID__
 // (phones, the trims below) the system's memory nearly gone: under 350 MB available (MemAvailable, read at most every 2 s;
 // Android 14 and newer no longer tell an app in the foreground that memory runs low, onTrimMemory's RUNNING levels).
 // Then what is idle goes after 2 s, not 8 and 20. MHGU_LOWMEM_MB=<n>: that threshold.
+static _Atomic uint64_t g_lowmem_until_ns;
+static _Atomic bool g_lowmem_kick;
+void vk_notify_low_memory(void) {
+    atomic_store_explicit(&g_lowmem_until_ns, plat_now_ns() + 6000000000ull, memory_order_relaxed);
+    atomic_store_explicit(&g_lowmem_kick, true, memory_order_release);
+}
+
 static bool memory_short(uint64_t now) {
     static uint64_t next, limit_kb;
     static bool shrt, said;
+    if (now < atomic_load_explicit(&g_lowmem_until_ns, memory_order_relaxed)) return true;
     if (!limit_kb) {
         const char *e = getenv("MHGU_LOWMEM_MB");
-        limit_kb = (uint64_t)(e && atoi(e) > 0 ? atoi(e) : 350) << 10;
+        int def_mb = vk_ram_mb() <= 4400 ? 850 : 350;  // (Frost9) en 4 GB actuar antes de que MIUI corte Bluetooth
+        limit_kb = (uint64_t)(e && atoi(e) > 0 ? atoi(e) : def_mb) << 10;
     }
     if (now < next) return shrt;
     next = now + 2000000000ull;
@@ -867,6 +876,8 @@ static bool memory_short(uint64_t now) {
     said |= shrt;
     return shrt;
 }
+#else
+void vk_notify_low_memory(void) {}
 #endif
 
 static void staging_trim(void) {
@@ -875,9 +886,11 @@ static void staging_trim(void) {
     static int on = -1;
     if (on < 0) { const char *e = getenv("MHGU_VK_STAGING_TRIM"); on = !e || atoi(e) != 0; }
     uint64_t now = plat_now_ns();
-    if (!on || (now < next && !trim_now) || nchunks <= 1) return;
+    bool kick = atomic_exchange_explicit(&g_lowmem_kick, false, memory_order_acq_rel);
+    bool low_evt = kick || now < atomic_load_explicit(&g_lowmem_until_ns, memory_order_relaxed);
+    if (!on || (now < next && !trim_now && !kick) || nchunks <= 1) return;
     next = now + 1000000000ull;
-    uint64_t done = vk_completed_seq(), freed = 0, idle = trim_now ? 0 : memory_short(now) ? 2000000000ull : STAGING_IDLE_NS;
+    uint64_t done = vk_completed_seq(), freed = 0, idle = trim_now ? 0 : low_evt ? 500000000ull : memory_short(now) ? 1500000000ull : STAGING_IDLE_NS;
     int n = 0;
     const int most = trim_now || !vk_pvr_gentle_trim() ? nchunks : 1;  // (a PowerVR: one chunk a turn, vk_pvr_gentle_trim)
     for (int i = nchunks - 1; i >= 0 && nchunks > 1 && n < most; i--) {

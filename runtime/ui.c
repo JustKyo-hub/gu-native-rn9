@@ -301,6 +301,7 @@ static bool android_lifecycle(void *ud, SDL_Event *e) {
 // (1.0.1) The window's events the log's timeline wants, with the session's time: the focus (a PC's alt-tab, a phone's
 // notification shade or a dialog over the game), minimized and back, a new size (split screen, DeX, a desktop's window;
 // 40 at most) and the system's low memory warning (Android: onLowMemory / a critical onTrimMemory)
+extern void vk_notify_low_memory(void);
 static void diag_window_event(const SDL_Event *e) {
     static int sizes;
     static int last_w, last_h;
@@ -314,7 +315,10 @@ static void diag_window_event(const SDL_Event *e) {
             LOG("[app] %s: the window is %dx%d pixels\n", diag_clock(), (int)e->window.data1, (int)e->window.data2);
         last_w = e->window.data1, last_h = e->window.data2;
         break;
-    case SDL_EVENT_LOW_MEMORY: LOG("[app] %s: the system says memory is low\n", diag_clock()); break;
+    case SDL_EVENT_LOW_MEMORY:
+        LOG("[app] %s: the system says memory is low\n", diag_clock());
+        vk_notify_low_memory();
+        break;
     default: break;
     }
 }

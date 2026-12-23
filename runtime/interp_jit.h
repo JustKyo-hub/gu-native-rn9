@@ -49,8 +49,8 @@ void jit_mem_free(void *base, size_t n, void *rf);
 _Static_assert(offsetof(Cpu, _pad) == 128 && sizeof(((Cpu *)0)->_pad) >= JO_END - 128, "jit fields");
 #define JF(c, o) (*(uint32_t *)((uint8_t *)(c) + (o)))
 
-#define JIT_ARENA (8u << 20)
-#define JIT_SLOTS (1u << 15)  // (jit_slot: a power of two, at most half full)
+#define JIT_ARENA (4u << 20)  // (Frost9) 4 MB por hilo en 4 GB RAM
+#define JIT_SLOTS (1u << 14)  // (Frost9) 16384 slots (8192 bloques vivos, 256 KB)
 #define JIT_MAX 48
 #define JIT_GUARD (64u << 10)  // room a block may need (code and its ops), at most
 
@@ -110,9 +110,9 @@ typedef struct {
 // low bits evicted each other's blocks for every two hot blocks 32 KiB apart, and an evicted block was built again
 // (Definitive Edition's patched functions and subsdk1 in a quest: ~22000 builds a second, the arena full every 2 s).
 // Slots are only emptied all at once (jit_flush), so a probe can stop at the first empty one.
-_Static_assert(JIT_SLOTS == 1u << 15, "jit_slot keeps 15 bits");
+_Static_assert(JIT_SLOTS == 1u << 14, "jit_slot keeps 14 bits");
 static uint32_t jit_slot(const JitTls *t, uint32_t pc) {
-    uint32_t k = ((pc >> 2) * 2654435761u) >> 17;
+    uint32_t k = ((pc >> 2) * 2654435761u) >> 18;
     while (t->slot[k].pc && t->slot[k].pc != pc) k = (k + 1) & (JIT_SLOTS - 1);
     return k;
 }
