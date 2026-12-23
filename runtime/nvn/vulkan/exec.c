@@ -33,6 +33,9 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
+#ifdef __ANDROID__
+#include <malloc.h>
+#endif
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -851,11 +854,31 @@ VkSpan vk_transient(uint64_t size, uint64_t align) {
 // (phones, the trims below) the system's memory nearly gone: under 350 MB available (MemAvailable, read at most every 2 s;
 // Android 14 and newer no longer tell an app in the foreground that memory runs low, onTrimMemory's RUNNING levels).
 // Then what is idle goes after 2 s, not 8 and 20. MHGU_LOWMEM_MB=<n>: that threshold.
+#ifndef M_DECAY_TIME
+#define M_DECAY_TIME (-100)
+#endif
+#ifndef M_PURGE
+#define M_PURGE (-101)
+#endif
+static void frost9_purge_heap(const char *why, bool force) {
+    static _Atomic uint64_t last_ns;
+    static _Atomic int nlog;
+    uint64_t now = plat_now_ns();
+    uint64_t prev = atomic_load_explicit(&last_ns, memory_order_relaxed);
+    uint64_t gap = force ? 2000000000ull : 8000000000ull;
+    if (prev && now - prev < gap) return;
+    if (!atomic_compare_exchange_strong(&last_ns, &prev, now)) return;
+    int r = mallopt(M_PURGE, 0);
+    if (atomic_fetch_add_explicit(&nlog, 1, memory_order_relaxed) < 10)
+        LOG("[frost9] heap purge (%s): M_PURGE=%d\n", why, r);
+}
+
 static _Atomic uint64_t g_lowmem_until_ns;
 static _Atomic bool g_lowmem_kick;
 void vk_notify_low_memory(void) {
     atomic_store_explicit(&g_lowmem_until_ns, plat_now_ns() + 6000000000ull, memory_order_relaxed);
     atomic_store_explicit(&g_lowmem_kick, true, memory_order_release);
+    frost9_purge_heap("trim-memory", true);
 }
 
 static bool memory_short(uint64_t now) {
@@ -864,7 +887,7 @@ static bool memory_short(uint64_t now) {
     if (now < atomic_load_explicit(&g_lowmem_until_ns, memory_order_relaxed)) return true;
     if (!limit_kb) {
         const char *e = getenv("MHGU_LOWMEM_MB");
-        int def_mb = vk_ram_mb() <= 4400 ? 850 : 350;  // (Frost9) en 4 GB actuar antes de que MIUI corte Bluetooth
+        int def_mb = vk_ram_mb() <= 4400 ? 780 : 350;  // (Frost9) en 4 GB equilibrado con M_PURGE para no vaciar cache de mas
         limit_kb = (uint64_t)(e && atoi(e) > 0 ? atoi(e) : def_mb) << 10;
     }
     if (now < next) return shrt;
@@ -893,15 +916,16 @@ static void staging_trim(void) {
     uint64_t now = plat_now_ns();
     bool kick = atomic_exchange_explicit(&g_lowmem_kick, false, memory_order_acq_rel);
     bool low_evt = kick || now < atomic_load_explicit(&g_lowmem_until_ns, memory_order_relaxed);
-    if (!on || (now < next && !trim_now && !kick) || nchunks <= 1) return;
-    next = now + (nchunks > 2 ? 500000000ull : 1000000000ull);
+    const int min_keep = CHUNK_SIZE <= (16ull << 20) ? 2 : 1;  // (Frost9) piso de 32 MB (2x16 MB) para evitar tirones en menus
+    if (!on || (now < next && !trim_now && !kick) || nchunks <= min_keep) return;
+    next = now + (nchunks > min_keep ? 500000000ull : 1000000000ull);
     bool shrt = memory_short(now);
-    uint64_t done = vk_completed_seq(), freed = 0, idle = trim_now ? 0 : low_evt ? 300000000ull : shrt ? 1200000000ull : STAGING_IDLE_NS;
+    uint64_t done = vk_completed_seq(), freed = 0, idle = trim_now ? 0 : low_evt ? 500000000ull : shrt ? 1500000000ull : STAGING_IDLE_NS;
     int n = 0;
     const int most = trim_now || !vk_pvr_gentle_trim() ? nchunks : 1;  // (a PowerVR: one chunk a turn, vk_pvr_gentle_trim)
-    for (int i = nchunks - 1; i >= 0 && nchunks > 1 && n < most; i--) {
+    for (int i = nchunks - 1; i >= 0 && nchunks > min_keep && n < most; i--) {
         Chunk *c = &chunks[i];
-        uint64_t wait_ns = (nchunks > 2 && (shrt || low_evt)) ? 300000000ull : idle;  // (Frost9) soltar rapido chunks de rafaga (>32 MB)
+        uint64_t wait_ns = (nchunks > min_keep && (shrt || low_evt)) ? 400000000ull : idle;  // (Frost9) soltar rapido rafagas >32 MB
         if (i == active || c->seq > done || now - c->picked_ns < wait_ns) continue;
         freed += c->size, n++;
         atomic_fetch_sub_explicit(&staging_bytes, c->size, memory_order_relaxed);
@@ -1189,7 +1213,7 @@ static void vc_trim(void) {
     next = now + 2000000000ull;
     // (the submission that was next VC_IDLE_NS ago: samples every 2 s; entries last used before it are idle)
     hist_t[nh % 16] = now, hist_seq[nh % 16] = vk_pending_seq(), nh++;
-    uint64_t before = 0, idle = trim_now ? 0 : memory_short(now) ? 2000000000ull : VC_IDLE_NS;
+    uint64_t before = 0, idle = trim_now ? 0 : memory_short(now) ? 5000000000ull : VC_IDLE_NS;  // (Frost9) 5 s evita tirones vkalloc en menus
     for (int i = 0; i < 16 && i < nh; i++)
         if (now - hist_t[i] >= idle && hist_seq[i] > before) before = hist_seq[i];
     uint64_t freed = 0;
@@ -1469,6 +1493,9 @@ static void queue_caught_up(JobQueue *q) {
     LOG("[shader] the builds queued at the start are done: %llu in %.1f s%s%s\n", (unsigned long long)q->watch_jobs,
         (plat_now_ns() - q->watch_t0) / 1e9, had, took);
     atomic_store(&pc_start_done, 1);
+#ifdef __ANDROID__
+    frost9_purge_heap("shaders-done", true);
+#endif
 }
 
 #ifdef __ANDROID__
@@ -1868,6 +1895,12 @@ static void st_defaults(void) {
 }
 
 void vk_exec_init(void) {
+#ifdef __ANDROID__
+    {
+        int rd = mallopt(M_DECAY_TIME, 1);
+        LOG("[frost9] allocator decay=1s (M_DECAY_TIME=%d)\n", rd);
+    }
+#endif
     perf_init();
     st_defaults();
     // (a Vulkan 1.1 driver: by its GPU, as the translator's VSTRIM, device.c vk_v11_switches)
