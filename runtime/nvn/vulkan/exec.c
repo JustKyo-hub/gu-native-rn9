@@ -908,8 +908,12 @@ static bool memory_short(uint64_t now) {
 void vk_notify_low_memory(void) {}
 #endif
 
+#ifdef __ANDROID__
+static void frost9_update_render_affinity(void);
+#endif
 static void staging_trim(void) {
 #ifdef __ANDROID__
+    frost9_update_render_affinity();
     static uint64_t next;
     static int on = -1;
     if (on < 0) { const char *e = getenv("MHGU_VK_STAGING_TRIM"); on = !e || atoi(e) != 0; }
@@ -1502,8 +1506,9 @@ static void queue_caught_up(JobQueue *q) {
 // (Frost9) Detecta los nucleos eficientes (Cortex-A55) por frecuencia y fija ahi los workers de shaders/prewarm.
 // Compatible con Android 11 y futuras Custom ROMs Android 14+ sin pelearse con ADPF ni tocar los A75 del juego.
 static pthread_once_t frost9_little_once = PTHREAD_ONCE_INIT;
-static cpu_set_t frost9_little_mask;
-static int frost9_have_little;
+static cpu_set_t frost9_little_mask, frost9_big_mask, frost9_all_mask;
+static int frost9_have_little, frost9_have_big, frost9_big_count;
+static unsigned long frost9_big_max_khz;
 
 static void frost9_detect_little_cores(void) {
     long ncpu = sysconf(_SC_NPROCESSORS_CONF);
@@ -1529,16 +1534,28 @@ static void frost9_detect_little_cores(void) {
     }
     if (max_f == 0 || min_f >= max_f) return;
     CPU_ZERO(&frost9_little_mask);
-    int count = 0;
+    CPU_ZERO(&frost9_big_mask);
+    CPU_ZERO(&frost9_all_mask);
+    int count = 0, big_count = 0;
     for (int i = 0; i < lim; i++) {
+        CPU_SET(i, &frost9_all_mask);
         if (freq[i] > 0 && freq[i] < max_f) {
             CPU_SET(i, &frost9_little_mask);
             count++;
+        }
+        if (freq[i] > min_f) {
+            CPU_SET(i, &frost9_big_mask);
+            big_count++;
         }
     }
     if (count >= 2) {
         frost9_have_little = 1;
         LOG("[frost9] shader/prewarm workers -> %d little cores (%lu < %lu kHz)\n", count, min_f, max_f);
+    }
+    if (big_count >= 2 && count >= 2) {
+        frost9_have_big = 1;
+        frost9_big_count = big_count;
+        frost9_big_max_khz = max_f;
     }
 }
 
@@ -1546,6 +1563,24 @@ static void frost9_pin_little(void) {
     if (getenv("MHGU_NO_LITTLE_PIN")) return;
     pthread_once(&frost9_little_once, frost9_detect_little_cores);
     if (frost9_have_little) sched_setaffinity(0, sizeof(frost9_little_mask), &frost9_little_mask);
+}
+
+extern int perf_get_heat_limit(void);
+static void frost9_update_render_affinity(void) {
+    if (getenv("MHGU_NO_BIG_PIN")) return;
+    static __thread int applied = -1;
+    int hl = perf_get_heat_limit();
+    if (hl == applied) return;
+    pthread_once(&frost9_little_once, frost9_detect_little_cores);
+    if (!frost9_have_big) { applied = hl; return; }
+    if (hl >= 1) {
+        if (sched_setaffinity(0, sizeof(frost9_big_mask), &frost9_big_mask) == 0)
+            LOG("[frost9] render thread -> %d big cores (%lu kHz, heat limit %d)\n", frost9_big_count, frost9_big_max_khz, hl);
+    } else if (applied >= 1) {
+        if (sched_setaffinity(0, sizeof(frost9_all_mask), &frost9_all_mask) == 0)
+            LOG("[frost9] render thread -> all cores (heat limit normal)\n");
+    }
+    applied = hl;
 }
 #endif
 
@@ -3939,7 +3974,12 @@ static void compile_program(void *arg) {
     free(p->vi->msl);  // (not needed any more: the source of every program ever seen would add up)
     free(p->fi->msl);
     p->vi->msl = p->fi->msl = NULL;
-    atomic_fetch_add(&stat_compiles, 1);
+    uint64_t comp_n = atomic_fetch_add(&stat_compiles, 1) + 1;
+#ifdef __ANDROID__
+    if ((comp_n & 255ull) == 0) frost9_purge_heap("shaders-mid", false);
+#else
+    (void)comp_n;
+#endif
     job_stat(1, t0);
     set_state(&p->state, p->vs && p->fs ? 1 : 2, p->t_req);
     prewarm_pipelines(p);
@@ -4088,6 +4128,7 @@ static void load_program(void *arg) {
 }
 
 extern bool maxwell_no_int64;  // (nvn/maxwell/translate.c)
+static int pipecache_file_total;
 static void progcache_open(void) {
     if (getenv("MHGU_NO_PROGRAM_CACHE") || getenv("MHGU_SAVE_GLSL") || getenv("MHGU_SAVE_MSL") || getenv("MHGU_NO_DISCARD"))
         return;
@@ -4161,6 +4202,11 @@ static void progcache_open(void) {
     progcache_rf = fopen(PROGSRC_PATH, "rb");
     progcache_on = true;
     pipecache_init(&hdr);  // (attaches the recorded pipelines to their programs before these are built)
+#ifdef __ANDROID__
+    if (vk_ram_mb() <= 4400 && pipecache_file_total >= 500 && !getenv("MHGU_PIPELIST"))
+        LOG("[frost9] pipeline list skipped on 4 GB (%d cached pipelines already present)\n", pipecache_file_total);
+    else
+#endif
     plist_load();          // (and the shipped list's whose programs are in programs.bin)
     plist_export_finish();
     // Programs a draw has used (each has recorded pipelines) are built now; the others (the prewarm's) stay dormant
@@ -4498,7 +4544,7 @@ static void plist_export_add(const Prog *p, const PipeRec *r);
 static void pipecache_init(const CacheHeader *hdr) {
     CacheHeader fh;
     int n = 0;
-    long good = 0;
+    long good = 0, capped = 0;
     FILE *f = fopen(PIPECACHE_PATH, "r+b");
     if (f && fread(&fh, sizeof fh, 1, f) == 1 && !memcmp(fh.magic, "MHGUPRG", 8) &&
         fh.stamp == hash_words(hdr->stamp, (uint64_t[]){sizeof(PipeRec)}, 8)) {
@@ -4507,8 +4553,20 @@ static void pipecache_init(const CacheHeader *hdr) {
         // (1.0.2) the records past PIPECACHE_KEEP, the oldest, are skipped and dropped from the file below
         long total = 0;
         while (fread(&r, sizeof r, 1, f) == 1 && r.magic == PIPEREC_MAGIC && r.k.ncolor <= 8) total++;
+        pipecache_file_total = (int)total;
+        long prewarm_keep = PIPECACHE_KEEP;
+#ifdef __ANDROID__
+        {
+            const char *pe = getenv("MHGU_PREWARM_PIPES");
+            if (pe && atoi(pe) >= 0) prewarm_keep = atoi(pe);
+            else if (vk_ram_mb() <= 4400) prewarm_keep = 1200;  // (Frost9) 4 GB: precalentar solo los 1200 mas recientes
+        }
+#endif
         const long skip = total > PIPECACHE_KEEP ? total - PIPECACHE_KEEP : 0;
-        good = (long)sizeof fh + skip * (long)sizeof r;
+        const long pskip = total > prewarm_keep ? total - prewarm_keep : 0;
+        const long read_skip = pskip > skip ? pskip : skip;
+        capped = pskip > skip ? pskip - skip : 0;
+        good = (long)sizeof fh + read_skip * (long)sizeof r;
         fseek(f, good, SEEK_SET);
         while (fread(&r, sizeof r, 1, f) == 1 && r.magic == PIPEREC_MAGIC && r.k.ncolor <= 8) {
             good = ftell(f);
@@ -4546,7 +4604,7 @@ static void pipecache_init(const CacheHeader *hdr) {
         if (f) fwrite(&fh, sizeof fh, 1, f);
     }
     pipecache_f = f;
-    if (n) LOG("[vk] pipeline cache: %d pipelines to build\n", n);
+    if (n) LOG("[vk] pipeline cache: %d pipelines to build%s\n", n, capped ? " (Frost9 4GB cap; older load on demand)" : "");
 }
 
 static void pipecache_store(const Pipe *pp) {

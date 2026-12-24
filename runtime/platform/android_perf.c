@@ -765,6 +765,10 @@ void perf_hint_frame(void) {
 // (v11, B8; 1.2) the settings' Heat limit (heat_limit.txt beside mhgurecomp.ini, config.c config_heat_limit): high, a
 // device with a fan, keeps the frames before the heat: never the efficient cores, the target HIGH_HEAT_PCT of the period;
 // none, No limit, eases off for no heat at all (the player's own risk): the same at NO_LIMIT_PCT
+int perf_get_heat_limit(void) {
+    return atomic_load_explicit(&heat_limit, memory_order_relaxed);
+}
+
 void perf_set_heat_limit(int level) {
     level = level == 2 ? 2 : level == 1 ? 1 : 0;
     if (atomic_exchange_explicit(&heat_limit, level, memory_order_relaxed) != level)
