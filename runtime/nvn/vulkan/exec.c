@@ -6188,6 +6188,39 @@ static bool bloom_part_skipped(uint64_t h) {
     }
     return (part == 1 && h == BLOOM_ADD_FS_HASH) || (part == 2 && h == BLOOM_GLOW_FS_HASH);
 }
+// (Frost9) Limpia una sola vez a (0,0,0,0) cada objetivo saltado por LowEnd/Tostadora para que Mali nunca lea VRAM sucia
+static VkImage lowend_cleared[32];
+static uint32_t lowend_clear_pos;
+static bool lowend_was_active;
+static void lowend_clear_reset(void) {
+    if (!lowend_was_active) return;
+    memset(lowend_cleared, 0, sizeof lowend_cleared);
+    lowend_clear_pos = 0;
+    lowend_was_active = false;
+}
+static void lowend_clear_once(NvnTexture *t) {
+    if (!t) return;
+    lowend_was_active = true;
+    TexBackend *b = vk_tex(t, true);
+    if (!b || !b->image || b->stand_in || b->aspect != VK_IMAGE_ASPECT_COLOR_BIT || b->bcn || b->astc_bw) return;
+    for (int i = 0; i < 32; i++)
+        if (lowend_cleared[i] == b->image) return;
+    vk_end_pass();
+    st.rt_dirty = true;
+    vk_ms_resolve(b);
+    b->ms_valid = false;
+    VkCommandBuffer cb = vk_cmd();
+    vk_full_barrier(cb);
+    VkClearColorValue zero = {{0, 0, 0, 0}};
+    VkImageSubresourceRange rg = {VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
+    vkCmdClearColorImage(cb, b->image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &rg);
+    vk_full_barrier(cb);
+    lowend_cleared[lowend_clear_pos++ & 31u] = b->image;
+    static int nlog;
+    if (nlog++ < 8)
+        LOG("[frost9] lowend: cleared skipped post target %ux%u (fmt %d) to black\n", b->width, b->height, b->format);
+}
+
 static bool lowend_skipped(Prog *pr) {
     {  // (v11 research, above)
         static int tracing = -1;
@@ -6205,9 +6238,10 @@ static bool lowend_skipped(Prog *pr) {
     // (v11, B4) Bloom and DepthOfField apart: with one of them off, only its own draw into the picture is left out (the
     // chain both read is drawn for the other); with both off, the whole chain, as before. Never with FSR (above)
     const bool bloom = config_live_bloom(), dof = config_live_dof();
-    if ((bloom && dof) || g_config.fsr) { bloom_open = false; return false; }
+    if ((bloom && dof) || g_config.fsr) { bloom_open = false; lowend_clear_reset(); return false; }
     if (bloom || dof) {
         bloom_open = false;
+        lowend_clear_reset();
         const uint64_t hp = prog_fs_hash(pr);
         return (!bloom && hp == BLOOM_PART_GLOW) || (!dof && hp == BLOOM_PART_DOF);
     }
@@ -6216,6 +6250,7 @@ static bool lowend_skipped(Prog *pr) {
     if (bloom_open && (bloom_frame != g_present_count || !small_target())) bloom_open = false;
     if (bloom_open) {
         renderer_mark_gpu_owned(st.rt.color[0]);
+        lowend_clear_once(st.rt.color[0]);
         lowend_note_skipped(st.rt.color[0]);
     }
     return bloom_open || h == BLOOM_ADD_FS_HASH || h == BLOOM_GLOW_FS_HASH;

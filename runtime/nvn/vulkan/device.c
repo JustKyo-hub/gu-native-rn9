@@ -1097,6 +1097,12 @@ static void create_device(void) {
                                   .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = g_vk.qfam};
     VK_CHECK(vkCreateCommandPool(g_vk.dev, &pi, NULL, &g_vk.pool));
 
+    // (Frost9) Sellar cache binario del driver con el perfil del fork para evitar binarios mezclados entre builds
+    {
+        static const char f9_tag[] = "Frost9-Mali11-r1";
+        pcache_stamp_mix(f9_tag, sizeof f9_tag - 1);
+    }
+
     // pipeline cache: cache/vk_pipelines.bin (written at exit)
     size_t sz = 0;
     void *data = NULL;
