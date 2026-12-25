@@ -1076,11 +1076,28 @@ typedef struct {
     uint64_t addr, size, used_seq, checked_seq, full_t;  // (full_t: when its last full copy or safety pass ended)
     uint64_t used_frame;                                 // (the frame a draw last read it from: VC_HOT_FRAMES)
     uint32_t gen, full_off;                              // (full_off: the safety pass's next slice)
+    uint16_t live_idx;                                   // (Frost9) posicion en vc_live[]
     uint64_t *sums;                                      // (checked: each slice's hash as last copied, 0 unknown)
     VkBuffer buf;
     VmaAllocation mem;
 } VcEnt;
 static VcEnt vc_tab[VC_TAB];
+static uint16_t vc_live[VC_TAB];
+static int vc_nlive;
+#define VC_FAST_TAB 2048
+#define VC_MERGE_MAX (16ull << 20)
+typedef struct { uint64_t addr, size, off; uint32_t gen; uint16_t slot; } VcFast;
+static VcFast vc_fast[VC_FAST_TAB];
+static uint32_t vc_fast_gen = 1;
+static uint64_t stat_vc_subhits, stat_vc_merged;
+static void vc_fast_bump(void) {
+    if (!++vc_fast_gen) { memset(vc_fast, 0, sizeof vc_fast); vc_fast_gen = 1; }
+}
+static int vc_coalesce_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("MHGU_VC_COALESCE"); on = !e || atoi(e) != 0; }
+    return on;
+}
 static uint64_t vc_bytes;
 static _Atomic uint64_t vc_bytes_seen;  // (vc_bytes for the [mem] line's thread)
 static uint64_t vc_frame = ~0ull, vc_t, vc_full_left;  // (the frame's number, its time, the safety net's bytes left)
@@ -1256,6 +1273,14 @@ static void vc_trim(void) {
 }
 
 static void vc_drop(VcEnt *e) {
+    if (e->buf) {
+        uint16_t li = e->live_idx;
+        if ((int)li < vc_nlive && &vc_tab[vc_live[li]] == e) {
+            uint16_t last = vc_live[--vc_nlive];
+            if ((int)li < vc_nlive) { vc_live[li] = last; vc_tab[last].live_idx = li; }
+        }
+        vc_fast_bump();
+    }
     vk_defer_buffer(e->buf, e->mem);
     vc_bytes -= e->size;
     atomic_store_explicit(&vc_bytes_seen, vc_bytes, memory_order_relaxed);
@@ -1263,46 +1288,96 @@ static void vc_drop(VcEnt *e) {
     memset(e, 0, sizeof *e);
 }
 
-static bool vcache(uint64_t addr, uint64_t size, VkBuffer *buf) {
+static bool vcache(uint64_t addr, uint64_t size, VkBuffer *buf, VkDeviceSize *off) {
     static int on = -1;
     if (on < 0) { const char *e = getenv("MHGU_VK_VCACHE"); on = !e || atoi(e) != 0; (void)vc_safety(); }
     if (!on || size < 4096 || size > (32u << 20)) return false;
     uint64_t pend = vk_pending_seq();
     uint64_t h = (addr * 0x9E3779B97F4A7C15ull) ^ (size * 0xC2B2AE3D27D4EB4Full);
-    uint32_t slot = (uint32_t)(h ^ (h >> 32)) & (VC_TAB - 1), free_slot = ~0u, old = ~0u;
+    uint32_t fh = (uint32_t)(h ^ (h >> 32));
+    VcFast *fc = &vc_fast[fh & (VC_FAST_TAB - 1)];
     VcEnt *e = NULL;
-    for (int probe = 0; probe < 16; probe++, slot = (slot + 1) & (VC_TAB - 1)) {
-        VcEnt *c = &vc_tab[slot];
-        if (c->buf && c->addr == addr && c->size == size) { e = c; break; }
-        if (!c->buf && free_slot == ~0u) free_slot = slot;
-        if (c->buf && c->used_seq < pend && (old == ~0u || c->used_seq < vc_tab[old].used_seq)) old = slot;
+    bool coal = vc_coalesce_on() != 0;
+    if (fc->gen == vc_fast_gen && fc->addr == addr && fc->size == size) {
+        e = &vc_tab[fc->slot];
+    } else if (coal) {
+        for (int j = 0; j < vc_nlive; j++) {
+            VcEnt *c = &vc_tab[vc_live[j]];
+            if (c->addr <= addr && addr + size <= c->addr + c->size) {
+                e = c;
+                if (c->addr != addr || c->size != size) {
+                    stat_vc_subhits++;
+                    static bool said_sub;
+                    if (!said_sub && stat_vc_subhits == 256) {
+                        said_sub = true;
+                        LOG("[frost9] vcache: sub-range reuse active (256+ hits, %llu merges, %llu MB held)\n",
+                            (unsigned long long)stat_vc_merged, (unsigned long long)(vc_bytes >> 20));
+                    }
+                }
+                break;
+            }
+        }
+    } else {
+        uint32_t slot = fh & (VC_TAB - 1);
+        for (int probe = 0; probe < 16; probe++, slot = (slot + 1) & (VC_TAB - 1)) {
+            VcEnt *c = &vc_tab[slot];
+            if (c->buf && c->addr == addr && c->size == size) { e = c; break; }
+        }
     }
     bool copy = false;
     uint32_t since = 0;       // refresh: only pages written after this generation
     uint64_t so = 0, sn = 0;  // the safety net's slice copied below: its offset and bytes (none: 0)
     if (!e) {
-        uint32_t now = 0;
-        if (vk_pages_changed(addr, size, 0, &now) < 0) return false;  // (no tracking here: per-submission copies)
-        if (free_slot == ~0u) {
-            if (old == ~0u || vc_hot(&vc_tab[old])) return false;
-            vc_drop(&vc_tab[old]);
-            free_slot = old;
+        uint64_t ulo = addr, uhi = addr + size, absorb_bytes = 0;
+        uint16_t ov[64];
+        int nov = 0;
+        if (coal) {
+            uint64_t max_u = size > VC_MERGE_MAX ? size : VC_MERGE_MAX;
+            for (int pass = 0; pass < 2; pass++) {
+                bool grew = false;
+                for (int j = 0; j < vc_nlive && nov < 64; j++) {
+                    uint16_t si = vc_live[j];
+                    bool seen = false;
+                    for (int q = 0; q < nov; q++) if (ov[q] == si) { seen = true; break; }
+                    if (seen) continue;
+                    VcEnt *c = &vc_tab[si];
+                    if (c->addr < uhi && ulo < c->addr + c->size) {
+                        uint64_t nlo = c->addr < ulo ? c->addr : ulo;
+                        uint64_t nhi = c->addr + c->size > uhi ? c->addr + c->size : uhi;
+                        if (nhi - nlo <= max_u && guest_range_ok(nlo, nhi - nlo)) {
+                            if (nlo < ulo || nhi > uhi) grew = true;
+                            ulo = nlo; uhi = nhi;
+                            ov[nov++] = si;
+                            absorb_bytes += c->size;
+                        }
+                    }
+                }
+                if (!grew) break;
+            }
         }
+        uint64_t usize = uhi - ulo;
+        uint32_t now = 0;
+        if (vk_pages_changed(ulo, usize, 0, &now) < 0) return false;  // (no tracking here: per-submission copies)
         // the least recently used go, unless the last frames drew from it, and so from all of them (VC_HOT_FRAMES): then
         // over the budget up to the ceiling. (hot_frame: the frame that found so; all stay in use till it ends)
         static uint64_t hot_frame = ~0ull;
         uint64_t frame = vk_frame_counter();
-        while (vc_bytes + size > VC_BUDGET) {
+        while (vc_bytes - absorb_bytes + usize > VC_BUDGET) {
             if (hot_frame != frame) {
                 int lru = -1;
-                for (int i = 0; i < VC_TAB; i++)
-                    if (vc_tab[i].buf && vc_tab[i].used_seq < pend && (lru < 0 || vc_tab[i].used_seq < vc_tab[lru].used_seq)) lru = i;
+                for (int j = 0; j < vc_nlive; j++) {
+                    int i = vc_live[j];
+                    bool skip = false;
+                    for (int q = 0; q < nov; q++) if (ov[q] == (uint16_t)i) { skip = true; break; }
+                    if (skip) continue;
+                    if (vc_tab[i].used_seq < pend && (lru < 0 || vc_tab[i].used_seq < vc_tab[lru].used_seq)) lru = i;
+                }
                 if (lru < 0) return false;
                 if (!vc_hot(&vc_tab[lru])) { vc_drop(&vc_tab[lru]); continue; }
                 hot_frame = frame;
             }
             static bool said_over, said_full;
-            if (vc_bytes + size > vc_ceiling()) {
+            if (vc_bytes - absorb_bytes + usize > vc_ceiling()) {
                 stat_vc_full++;
                 if (!said_full) said_full = true, LOG("[vk] vertex cache: at %llu MB, all of it drawn from: a draw past that copies what it reads\n",
                                                       (unsigned long long)(vc_ceiling() >> 20));
@@ -1312,19 +1387,44 @@ static bool vcache(uint64_t addr, uint64_t size, VkBuffer *buf) {
                                                   (unsigned long long)(VC_BUDGET >> 20), (unsigned long long)(vc_ceiling() >> 20));
             break;
         }
-        e = &vc_tab[free_slot];
-        VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size,
+        uint32_t free_slot = ~0u;
+        uint64_t uh = (ulo * 0x9E3779B97F4A7C15ull) ^ (usize * 0xC2B2AE3D27D4EB4Full);
+        uint32_t slot = (uint32_t)(uh ^ (uh >> 32)) & (VC_TAB - 1);
+        for (int probe = 0; probe < 16; probe++, slot = (slot + 1) & (VC_TAB - 1))
+            if (!vc_tab[slot].buf) { free_slot = slot; break; }
+        if (free_slot == ~0u && nov == 0) {
+            for (uint32_t i = 0; i < VC_TAB; i++)
+                if (!vc_tab[i].buf) { free_slot = i; break; }
+            if (free_slot == ~0u) return false;
+        }
+        VkBuffer new_buf = VK_NULL_HANDLE;
+        VmaAllocation new_mem = NULL;
+        VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = usize,
                                  .usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT};
         uint64_t t0 = HITCH_ON ? plat_now_ns() : 0;
-        if (vk_create_buffer(&bi, &e->buf, &e->mem) != VK_SUCCESS) { memset(e, 0, sizeof *e); return false; }
-        if (HITCH_ON) hitch_add(HC_VC_NEW, plat_now_ns() - t0, size);
-        e->addr = addr; e->size = size; e->gen = now; e->checked_seq = pend;
-        vc_bytes += size;
+        if (vk_create_buffer(&bi, &new_buf, &new_mem) != VK_SUCCESS) return false;
+        if (HITCH_ON) hitch_add(HC_VC_NEW, plat_now_ns() - t0, usize);
+        for (int q = 0; q < nov; q++) vc_drop(&vc_tab[ov[q]]);
+        if (free_slot == ~0u) free_slot = ov[0];
+        e = &vc_tab[free_slot];
+        e->buf = new_buf; e->mem = new_mem;
+        e->addr = ulo; e->size = usize; e->gen = now; e->checked_seq = pend;
+        e->live_idx = (uint16_t)vc_nlive;
+        vc_live[vc_nlive++] = (uint16_t)free_slot;
+        vc_bytes += usize;
         atomic_store_explicit(&vc_bytes_seen, vc_bytes, memory_order_relaxed);
+        vc_fast_bump();
         copy = true;
+        if (nov > 0) {
+            stat_vc_merged++;
+            static int nmlog;
+            if (nmlog++ < 6)
+                LOG("[frost9] vcache: merged %d overlapping range(s) -> %#llx+%llu KB (replaced %llu KB)\n",
+                    nov, (unsigned long long)ulo, (unsigned long long)(usize >> 10), (unsigned long long)(absorb_bytes >> 10));
+        }
     } else if (e->checked_seq != pend) {  // first use in this submission: written since the last copy?
         uint32_t now = 0;
-        int ch = vk_pages_changed(addr, size, e->gen, &now);
+        int ch = vk_pages_changed(e->addr, e->size, e->gen, &now);
         e->checked_seq = pend;
         if (ch != 0) { copy = true; since = ch > 0 ? e->gen : 0; e->gen = now; }
         if ((since || !copy) && vc_safety() && vc_full_due(e)) {  // (not a full copy already: the safety net's turn)
@@ -1332,28 +1432,33 @@ static bool vcache(uint64_t addr, uint64_t size, VkBuffer *buf) {
             so = sn ? e->full_off : 0;
         }
     }
+    if (fc->gen != vc_fast_gen || fc->addr != addr || fc->size != size) {
+        fc->addr = addr; fc->size = size; fc->off = addr - e->addr;
+        fc->slot = (uint16_t)(e - vc_tab); fc->gen = vc_fast_gen;
+    }
     if (copy && since) {  // the pages written since the last refresh, as runs (none inside the slice: it has them)
         extern uint32_t vk_page_gen(uint64_t addr);
-        VkBufferCopy rg[64];
+        VkBufferCopy rg[256];
         int n = 0;
-        uint64_t first = addr & ~4095ull;
-        for (uint64_t p = first; p < addr + size; p += 4096) {
+        uint64_t ea = e->addr, es = e->size;
+        uint64_t first = ea & ~4095ull;
+        for (uint64_t p = first; p < ea + es; p += 4096) {
             if (vk_page_gen(p) <= since) continue;
-            uint64_t lo = p < addr ? addr : p, hi = p + 4096 > addr + size ? addr + size : p + 4096;
-            if (sn && lo - addr < so + sn && hi - addr > so) {
+            uint64_t lo = p < ea ? ea : p, hi = p + 4096 > ea + es ? ea + es : p + 4096;
+            if (sn && lo - ea < so + sn && hi - ea > so) {
                 if (e->sums) e->sums[so / vc_slice] = 0;  // (written, as reported: nothing to check there)
-                if (lo - addr < so) hi = addr + so;
-                else if (hi - addr > so + sn) lo = addr + so + sn;
+                if (lo - ea < so) hi = ea + so;
+                else if (hi - ea > so + sn) lo = ea + so + sn;
                 else continue;
             }
-            if (n && rg[n - 1].dstOffset + rg[n - 1].size == lo - addr) { rg[n - 1].size += hi - lo; continue; }
-            if (n == 64) { n = -1; break; }
-            rg[n++] = (VkBufferCopy){lo - addr, lo - addr, hi - lo};  // (srcOffset fixed up below)
+            if (n && rg[n - 1].dstOffset + rg[n - 1].size == lo - ea) { rg[n - 1].size += hi - lo; continue; }
+            if (n == 256) { n = -1; break; }
+            rg[n++] = (VkBufferCopy){lo - ea, lo - ea, hi - lo};  // (srcOffset fixed up below)
         }
         if (n < 0) since = 0;  // (scattered: the whole range)
         else {
             for (int k = 0; k < n; k++) {
-                VkSpan s = vk_transient_copy((uint8_t *)G2H((uint32_t)addr) + rg[k].dstOffset, rg[k].size, 16);
+                VkSpan s = vk_transient_copy((uint8_t *)G2H((uint32_t)ea) + rg[k].dstOffset, rg[k].size, 16);
                 rg[k].srcOffset = s.off;
                 vkCmdCopyBuffer(vk_upload_cmd(), s.buf, e->buf, 1, &rg[k]);
                 vk_lost_upload(false, rg[k].size, 0, 0, 0);
@@ -1365,14 +1470,14 @@ static bool vcache(uint64_t addr, uint64_t size, VkBuffer *buf) {
     }
     if (copy && !since) {
         uint64_t t0 = HITCH_ON ? plat_now_ns() : 0;
-        VkSpan s = vk_transient_copy(G2H((uint32_t)addr), size, 16);
-        if (HITCH_ON) hitch_add(HC_VC_COPY, plat_now_ns() - t0, size);
-        VkBufferCopy rg = {s.off, 0, size};
+        VkSpan s = vk_transient_copy(G2H((uint32_t)e->addr), e->size, 16);
+        if (HITCH_ON) hitch_add(HC_VC_COPY, plat_now_ns() - t0, e->size);
+        VkBufferCopy rg = {s.off, 0, e->size};
         vkCmdCopyBuffer(vk_upload_cmd(), s.buf, e->buf, 1, &rg);
-        vk_lost_upload(false, size, 0, 0, 0);
-        stat_copy_bytes += size, stat_vc_whole_bytes += size;
+        vk_lost_upload(false, e->size, 0, 0, 0);
+        stat_copy_bytes += e->size, stat_vc_whole_bytes += e->size;
         stat_vc_refresh++;
-        if (vc_safety() == 2) vc_sums_copied(e, 0, size);
+        if (vc_safety() == 2) vc_sums_copied(e, 0, e->size);
         vc_new_frame();
         e->full_t = vc_t, e->full_off = 0;  // (a safety pass under way starts again)
     } else if (sn) {
@@ -1384,6 +1489,7 @@ static bool vcache(uint64_t addr, uint64_t size, VkBuffer *buf) {
     e->used_seq = pend;
     e->used_frame = vk_frame_counter();
     *buf = e->buf;
+    *off = addr - e->addr;
     return true;
 }
 
@@ -7849,9 +7955,9 @@ static void draw(CmdRec *r, bool indexed) {
                 stat_check_n++;
                 if (old != need) check_bad("a vertex stream's copy size");
             }
-            VkBuffer cached;
+            VkBuffer cached; VkDeviceSize coff = 0;
             if (!v.addr || !guest_range_ok(v.addr, need)) { static const uint8_t zero[256]; sp = vk_transient_copy(zero, 256, 16); }
-            else if (v.size && guest_range_ok(v.addr, v.size) && vcache(v.addr, v.size, &cached)) sp = (VkSpan){cached, 0, NULL};
+            else if (v.size && guest_range_ok(v.addr, v.size) && vcache(v.addr, v.size, &cached, &coff)) sp = (VkSpan){cached, coff, NULL};
             else sp = guest_copy(v.addr, need ? need : 16);
         }
         VkDeviceSize off = sp.off;
