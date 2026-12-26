@@ -182,9 +182,11 @@ static VkResult sync_pipeline(const VkGraphicsPipelineCreateInfo *pi, VkPipeline
 // A submission = optional upload command buffer + the main one, signalling the timeline with its number.
 #define SUBS 8
 typedef struct {
+    VkCommandPool cmd_pool;  // (Frost9) pool propio por slot para resetear y liberar bloques 256 KB en Mali
     VkCommandBuffer main, upload;
     bool main_begun, upload_begun;
     uint64_t seq;
+    uint32_t reuses;
     VkDescriptorPool pools[32];
     int npools, cur_pool;
 } Sub;
@@ -397,14 +399,47 @@ void vk_wait_seq(uint64_t seq) {
 
 uint64_t vk_pending_seq(void) { return submit_seq + 1; }
 
+static int mali_pool_recycle_every(void) {
+    static int n = -1;
+    if (n < 0) {
+        const char *e = getenv("MHGU_MALI_POOL_RECYCLE");
+#ifdef __ANDROID__
+        n = e ? atoi(e) : (vk_gpu_mali() ? 160 : 0);
+#else
+        n = e ? atoi(e) : 0;
+#endif
+    }
+    return n;
+}
+
 static Sub *sub(void) {
     Sub *s = &subs[cur_sub];
     if (s->seq != submit_seq + 1) {  // slot reused: its previous submission must be done
         vk_wait_site(W_RING);
         vk_wait_seq(s->seq);
-        uint64_t t0 = HITCH_ON ? plat_now_ns() : 0;
-        for (int i = 0; i < s->npools; i++) vkResetDescriptorPool(g_vk.dev, s->pools[i], 0);
-        if (HITCH_ON && s->npools) hitch_add(HC_DESC_RESET, plat_now_ns() - t0, (uint64_t)s->npools);
+        int rec_n = mali_pool_recycle_every();
+        uint32_t step = (uint32_t)(rec_n >= SUBS ? rec_n / SUBS : 1);
+        bool recycle = rec_n > 0 && s->reuses > 0 && (((s->reuses + (uint32_t)cur_sub * step) % (uint32_t)rec_n) == 0);
+        if (recycle) {
+            int old_np = s->npools;
+            if (s->cmd_pool) {
+                vkDestroyCommandPool(g_vk.dev, s->cmd_pool, NULL);
+                s->cmd_pool = VK_NULL_HANDLE;
+                s->main = VK_NULL_HANDLE;
+                s->upload = VK_NULL_HANDLE;
+            }
+            for (int i = 0; i < s->npools; i++) vkDestroyDescriptorPool(g_vk.dev, s->pools[i], NULL);
+            s->npools = 0;
+            static int nlog;
+            if (nlog++ < 4)
+                LOG("[frost9] mali: recycled slot %d cmd_pool + %d desc pool(s) (every %d uses)\n", cur_sub, old_np, rec_n);
+        } else {
+            if (s->cmd_pool) VK_CHECK(vkResetCommandPool(g_vk.dev, s->cmd_pool, 0));
+            uint64_t t0 = HITCH_ON ? plat_now_ns() : 0;
+            for (int i = 0; i < s->npools; i++) vkResetDescriptorPool(g_vk.dev, s->pools[i], 0);
+            if (HITCH_ON && s->npools) hitch_add(HC_DESC_RESET, plat_now_ns() - t0, (uint64_t)s->npools);
+        }
+        s->reuses++;
         s->cur_pool = 0;
         s->seq = submit_seq + 1;
         lost_reset(cur_sub, s->seq);
@@ -413,10 +448,16 @@ static Sub *sub(void) {
     return s;
 }
 
-static void begin_cb(VkCommandBuffer *cb, bool *begun) {
+static void begin_cb(Sub *s, VkCommandBuffer *cb, bool *begun) {
     if (*begun) return;
+    if (!s->cmd_pool) {
+        VkCommandPoolCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+                                      .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
+                                      .queueFamilyIndex = g_vk.qfam};
+        VK_CHECK(vkCreateCommandPool(g_vk.dev, &pi, NULL, &s->cmd_pool));
+    }
     if (!*cb) {
-        VkCommandBufferAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = g_vk.pool,
+        VkCommandBufferAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = s->cmd_pool,
                                           .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
         VK_CHECK(vkAllocateCommandBuffers(g_vk.dev, &ai, cb));
     }
@@ -428,7 +469,7 @@ static void begin_cb(VkCommandBuffer *cb, bool *begun) {
 VkCommandBuffer vk_cmd(void) {
     Sub *s = sub();
     if (!s->main_begun) {
-        begin_cb(&s->main, &s->main_begun);
+        begin_cb(s, &s->main, &s->main_begun);
         ss_forget();
     }
     return s->main;
@@ -437,7 +478,7 @@ VkCommandBuffer vk_cmd(void) {
 VkCommandBuffer vk_upload_cmd(void) {
     Sub *s = sub();
     if (!s->upload_begun) {
-        begin_cb(&s->upload, &s->upload_begun);
+        begin_cb(s, &s->upload, &s->upload_begun);
         // after everything submitted before it: these copies overwrite what earlier work may still read
         vk_full_barrier(s->upload);
     }
