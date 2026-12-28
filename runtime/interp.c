@@ -1624,7 +1624,6 @@ void interp_run(Cpu *c) {
         t_depth--;
         stats_add(entry, t_insns - before, t_depth == 0, plat_now_ns() - t0);
     }
-    g_ip_pc = 0;  // (back in recompiled code or the host: a fault there is not the plugin's)
 }
 
 // ================================================================ pre-decoded blocks
@@ -2095,12 +2094,14 @@ int g_interp_jit = 1;  // [Performance] JIT (ui.c sets it from the ini before an
 static void run_inner(Cpu *c) {
 #ifdef HAVE_JIT
     if (!(g_interp_watch | read_hi) && jit_enabled()) {
-        JitTls *t = jit_tls();
+        JitTls *t = jit_tls_for(c);
         if (t) {
             jit_run(c, t);
+            *(uint32_t *)t->ptrs[0] = 0;
             return;
         }
     }
 #endif
     interp_run_inner(c);
+    g_ip_pc = 0;
 }

@@ -579,21 +579,27 @@ static int jit_fast_plugins(void) {
     return on;
 }
 
-// (Frost9) LDA/LDAB/LDAH y STL/STLB/STLH nativos en AArch64 (evita call_op en hooks de plugins)
+// (Frost9) LDA/STL y LDREX/LDAEX (8/16/32-bit) nativos en AArch64 (STREX sigue en C)
 static int t_sync(J *j, uint32_t w, uint32_t pc) {
     Em *e = &j->e;
     if (!BIT(w, 23)) return 0;  // SWP / SWPB -> fallback
     uint32_t L = BIT(w, 20), sz = BITS(w, 21, 2), kind = BITS(w, 8, 2);
-    if (kind != 0 || sz == 1 || BITS(w, 10, 2) != 3) return 0;  // solo LDA/STL (LDREX/STREX siguen en C)
+    if (sz == 1 || BITS(w, 10, 2) != 3) return 0;
+    if (kind != 0 && !L) return 0;  // STREX/STLEX siguen en C
     uint32_t rn = BITS(w, 16, 4), rt = BITS(w, 12, 4), rt2 = BITS(w, 0, 4);
     if (rn == 15 || (L && rt == 15) || (!L && rt2 == 15)) return 0;
     int bytes = sz == 0 ? 4 : sz == 2 ? 1 : 2;
     ld_greg(j, 0, rn, pc);
     if (rn != 13) set_ip(j, pc), chk(j, pc, bytes, !L);
+    if (kind != 0) mov_rr(e, 2, 0);  // guardar direccion de invitado para excl_addr
     add_uxtw(e, 1, XG, 0);
     if (L) {
         uint32_t op = sz == 0 ? 0x88DFFC00u : sz == 2 ? 0x08DFFC00u : 0x48DFFC00u;  // ldar / ldarb / ldarh
         ins(e, op | (1u << 5) | 0u);
+        if (kind != 0) {
+            ldst(e, M_STRW, 2, XC, (uint32_t)offsetof(Cpu, excl_addr));
+            ldst(e, M_STRX, 0, XC, (uint32_t)offsetof(Cpu, excl_val));
+        }
         st_greg(j, 0, rt);
     } else {
         ld_greg(j, 0, rt2, pc);
@@ -662,6 +668,79 @@ static int t_vfp_mem(J *j, uint32_t w, uint32_t pc) {
         if (W) st_greg(j, 2, rn);
         return 1;
     }
+    return 0;
+}
+
+// (Frost9) VMOV S<->R, VMRS APSR, VMOV imm/reg, VABS, VNEG y VCMP nativos en AArch64
+static int t_vfp_cls7(J *j, uint32_t w, uint32_t pc) {
+    Em *e = &j->e;
+    uint32_t cp = BITS(w, 8, 4);
+    if (cp != 10 && cp != 11) return 0;
+    if (BIT(w, 4)) {
+        if (cp == 10 && BITS(w, 21, 3) == 0 && BITS(w, 5, 2) == 0) {  // VMOV Sn <-> Rt
+            uint32_t L = BIT(w, 20), rt = BITS(w, 12, 4);
+            if (rt == 15) return 0;
+            uint32_t sn = (BITS(w, 16, 4) << 1) | BIT(w, 7);
+            uint32_t voff = 256u + sn * 4u;
+            if (L) {
+                ldst(e, M_LDRW, 4, XC, voff);
+                st_greg(j, 4, rt);
+            } else {
+                ld_greg(j, 4, rt, pc);
+                ldst(e, M_STRW, 4, XC, voff);
+            }
+            return 1;
+        }
+        if ((w & 0x0FFFFFFFu) == 0x0EF1FA10u) {  // VMRS APSR_nzcv, FPSCR
+            ldst(e, M_LDRW, 16, XC, (uint32_t)offsetof(Cpu, fpscr));
+            ubfx(e, 17, 16, 31, 1); ldst(e, M_STRW, 17, XC, F_N);
+            ubfx(e, 17, 16, 30, 1); ldst(e, M_STRW, 17, XC, F_Z);
+            ubfx(e, 17, 16, 29, 1); ldst(e, M_STRW, 17, XC, F_C);
+            ubfx(e, 17, 16, 28, 1); ldst(e, M_STRW, 17, XC, F_V);
+            return 1;
+        }
+        return 0;
+    }
+    uint32_t opc1 = (BIT(w, 23) << 2) | BITS(w, 20, 2);
+    if (opc1 != 7) return 0;
+    int dbl = cp == 11;
+    uint32_t D = BIT(w, 22), M = BIT(w, 5), vd = BITS(w, 12, 4), vm = BITS(w, 0, 4);
+    uint32_t d = dbl ? ((D << 4) | vd) : ((vd << 1) | D);
+    uint32_t m = dbl ? ((M << 4) | vm) : ((vm << 1) | M);
+    uint32_t step = dbl ? 8u : 4u;
+    uint32_t opc2 = BITS(w, 16, 4), opc3 = BITS(w, 6, 2);
+    if (!(opc3 & 1)) {  // VMOV inmediato
+        uint32_t imm8 = (opc2 << 4) | vm, sign = imm8 >> 7, b6 = (imm8 >> 6) & 1;
+        if (dbl) {
+            uint64_t exp = ((uint64_t)(b6 ^ 1) << 10) | ((uint64_t)(b6 ? 0xFF : 0) << 2) | ((imm8 >> 4) & 3);
+            uint64_t val = ((uint64_t)sign << 63) | (exp << 52) | ((uint64_t)(imm8 & 15) << 48);
+            mov_x(e, 4, val);
+            ldst(e, M_STRX, 4, XC, 256u + d * 8u);
+        } else {
+            uint32_t exp = ((b6 ^ 1) << 7) | ((b6 ? 0x1Fu : 0) << 2) | ((imm8 >> 4) & 3);
+            uint32_t val = (sign << 31) | (exp << 23) | ((imm8 & 15) << 19);
+            mov_w(e, 4, val);
+            ldst(e, M_STRW, 4, XC, 256u + d * 4u);
+        }
+        return 1;
+    }
+    if (opc2 == 0) {  // VMOV reg / VABS
+        ldst(e, dbl ? M_LDRX : M_LDRW, 4, XC, 256u + m * step);
+        if (opc3 == 3) {  // VABS: limpiar bit de signo
+            if (dbl) mov_x(e, 16, 0x7FFFFFFFFFFFFFFFull), logic_r(e, L_AND, 0, 1, 4, 4, 16, 0, 0);
+            else mov_w(e, 16, 0x7FFFFFFFu), logic_r(e, L_AND, 0, 0, 4, 4, 16, 0, 0);
+        }
+        ldst(e, dbl ? M_STRX : M_STRW, 4, XC, 256u + d * step);
+        return 1;
+    }
+    if (opc2 == 1 && opc3 == 1) {  // VNEG: invertir bit de signo
+        ldst(e, dbl ? M_LDRX : M_LDRW, 4, XC, 256u + m * step);
+        if (dbl) mov_x(e, 16, 0x8000000000000000ull), logic_r(e, L_EOR, 0, 1, 4, 4, 16, 0, 0);
+        else mov_w(e, 16, 0x80000000u), logic_r(e, L_EOR, 0, 0, 4, 4, 16, 0, 0);
+        ldst(e, dbl ? M_STRX : M_STRW, 4, XC, 256u + d * step);
+        return 1;
+    }
+
     return 0;
 }
 
@@ -758,6 +837,9 @@ static void emit_insn(J *j, const Op *o, uint32_t pc, int last) {
         }
         case 6:
             done = t_vfp_mem(j, w, pc);
+            break;
+        case 7:
+            done = t_vfp_cls7(j, w, pc);
             break;
         default:
             break;

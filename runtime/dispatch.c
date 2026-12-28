@@ -420,13 +420,17 @@ int fnhook_enter(Cpu *c, uint32_t addr) {
     return 1;
 }
 
+#define TRAMP_SLOT_BITS 12  // (Frost9) busqueda O(1) de trampolines + GuestFn cacheado
+static int tramp_slot[1 << TRAMP_SLOT_BITS];
+static GuestFn tramp_fn[MAX_TRAMPS];
+
 void fnhook_call_original(Cpu *c, uint32_t addr) {
-    if (interpreted(addr)) {  // (its code was changed: dispatch_interpret)
+    if (__builtin_expect(__atomic_load_n(&n_interp_fns, __ATOMIC_ACQUIRE) > 0 && interpreted(addr), 0)) {
         c->pc = addr;
         interp_run(c);
         return;
     }
-    GuestFn f = dispatch_lookup(addr);
+    GuestFn f = dispatch_lookup_paged(addr);
     if (!f) FATAL("hook original: no function at %x\n", addr);
     set_hook_bypass(c, addr);
     f(c);
@@ -439,10 +443,15 @@ bool fnhook_add_trampoline(uint32_t at, uint32_t addr, bool original) {
         pthread_mutex_unlock(&hook_lock);
         return false;
     }
-    tramps[ntramps].at = at;
-    tramps[ntramps].addr = addr;
-    tramps[ntramps].original = original;
-    __atomic_store_n(&ntramps, ntramps + 1, __ATOMIC_RELEASE);
+    int idx = ntramps;
+    tramps[idx].at = at;
+    tramps[idx].addr = addr;
+    tramps[idx].original = original;
+    tramp_fn[idx] = original ? dispatch_lookup_paged(addr) : NULL;
+    uint32_t h = addr_slot(at, TRAMP_SLOT_BITS);
+    while (tramp_slot[h] && tramps[tramp_slot[h] - 1].at != at) h = (h + 1) & ((1u << TRAMP_SLOT_BITS) - 1);
+    if (!tramp_slot[h]) __atomic_store_n(&tramp_slot[h], idx + 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&ntramps, idx + 1, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&hook_lock);
     return true;
 }
@@ -463,17 +472,34 @@ bool fnhook_room(uint32_t addr, bool tramp) {
 }
 
 static void trampoline(Cpu *c) {
-    int n = __atomic_load_n(&ntramps, __ATOMIC_ACQUIRE);
-    for (int i = 0; i < n; i++) {
-        if (tramps[i].at != c->pc) continue;
+    uint32_t pc = c->pc;
+    for (uint32_t h = addr_slot(pc, TRAMP_SLOT_BITS);; h = (h + 1) & ((1u << TRAMP_SLOT_BITS) - 1)) {
+        int s = __atomic_load_n(&tramp_slot[h], __ATOMIC_ACQUIRE);
+        if (!s) break;
+        int i = s - 1;
+        if (tramps[i].at != pc) continue;
+        uint32_t addr = tramps[i].addr;
         if (tramps[i].original) {
-            fnhook_call_original(c, tramps[i].addr);
+            if (__builtin_expect(__atomic_load_n(&n_interp_fns, __ATOMIC_ACQUIRE) > 0 && interpreted(addr), 0)) {
+                c->pc = addr;
+                interp_run(c);
+                return;
+            }
+            GuestFn f = tramp_fn[i];
+            if (__builtin_expect(!f, 0)) {
+                f = dispatch_lookup_paged(addr);
+                if (!f) FATAL("hook original: no function at %x\n", addr);
+                tramp_fn[i] = f;
+            }
+            set_hook_bypass(c, addr);
+            f(c);
+            set_hook_bypass(c, 0);
             return;
         }
-        c->pc = tramps[i].addr;
+        c->pc = addr;
         __attribute__((musttail)) return rt_dispatch(c);
     }
-    FATAL("no function at %x (lr=%x): not a hook trampoline\n", c->pc, c->r[14]);
+    FATAL("no function at %x (lr=%x): not a hook trampoline\n", pc, c->r[14]);
 }
 
 static void interp_entry(Cpu *c) { interp_run(c); }

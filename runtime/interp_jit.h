@@ -60,7 +60,7 @@ typedef struct JitTls {
     JitEnter enter;
     uint8_t *exit;                       // common exit (edx / w1: the site)
     uint8_t *thunk[4][2];                // bad-access checks' calls, by log2(size) and write
-    void *ptrs[3];                       // &g_ip_pc, &g_ip_last, &g_code_gen (r14 r13 r12 / x21 x22 x23 in blocks)
+    void *ptrs[4];                       // &g_ip_pc, &g_ip_last, &g_code_gen, &g_ip_cpu (Frost9: sin emutls)
     void *rf;                            // the function table entry (Windows)
     uint32_t gen, epoch;
     int in_jit;                          // blocks of this thread running now (calls out of them)
@@ -150,10 +150,23 @@ static JitTls *jit_tls(void) {
     t->ptrs[0] = (void *)&g_ip_pc;
     t->ptrs[1] = (void *)&g_ip_last;
     t->ptrs[2] = (void *)&g_code_gen;
+    t->ptrs[3] = (void *)&g_ip_cpu;
     t->gen = __atomic_load_n(&g_code_gen, __ATOMIC_ACQUIRE);
     jit_flush(t);
     pthread_setspecific(jit_key, t);
     return t_jit = t;
+}
+
+#define CPU_JIT_TLS 80  // (Frost9) JitTls * en Cpu._pad (libre tras CPU_DCACHE=64 y CPU_BYPASS=72)
+static inline JitTls *jit_tls_for(Cpu *c) {
+    JitTls *t;
+    memcpy(&t, c->_pad + CPU_JIT_TLS, sizeof t);
+    if (__builtin_expect(t != NULL, 1)) return t;
+    t = jit_tls();
+    void *dc;
+    memcpy(&dc, c->_pad + 64, sizeof dc);
+    if (t && dc) memcpy(c->_pad + CPU_JIT_TLS, &t, sizeof t);
+    return t;
 }
 
 // The block at pc (stop: an address it must not run into, the run's return address; 0 none). NULL: no room now (a
@@ -257,8 +270,9 @@ static uint32_t interp_block_once(Cpu *c, uint32_t pc, uint32_t ret, int *link, 
 static void jit_run(Cpu *c, JitTls *t) {
     // (a run nested in an interpreter op an outer block called, on this Cpu: the outer block's fields come back)
     uint8_t save[JO_END - JO_RET];
-    memcpy(save, (uint8_t *)c + JO_RET, sizeof save);
-    g_ip_cpu = c;
+    int nested = t->in_jit;
+    if (__builtin_expect(nested, 0)) memcpy(save, (uint8_t *)c + JO_RET, sizeof save);
+    *(Cpu **)t->ptrs[3] = c;
     uint32_t ret = c->r[14], pc = c->pc, sp = c->r[13];
     uint64_t n = 0;
     for (;;) {
@@ -301,7 +315,7 @@ static void jit_run(Cpu *c, JitTls *t) {
         }
         if (link) {
             c->pc = next;
-            g_ip_pc = 0;
+            *(uint32_t *)t->ptrs[0] = 0;
             rt_dispatch(c);
             pc = retpc;
             continue;
@@ -313,12 +327,12 @@ static void jit_run(Cpu *c, JitTls *t) {
         }
         uint32_t lr = c->r[14];
         c->pc = next;
-        g_ip_pc = 0;
+        *(uint32_t *)t->ptrs[0] = 0;
         rt_dispatch(c);
         if (lr == ret || !interp_owns(lr)) break;
         pc = lr;
     }
-    memcpy((uint8_t *)c + JO_RET, save, sizeof save);
+    if (__builtin_expect(nested, 0)) memcpy((uint8_t *)c + JO_RET, save, sizeof save);
     if (stats_on > 0) t_insns += n;
 }
 
