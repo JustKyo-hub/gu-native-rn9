@@ -573,6 +573,98 @@ static int t_media(J *j, uint32_t w, uint32_t pc) {
     return 0;
 }
 
+static int jit_fast_plugins(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("MHGU_JIT_FAST_PLUGINS"); on = !e || atoi(e) != 0; }
+    return on;
+}
+
+// (Frost9) LDA/LDAB/LDAH y STL/STLB/STLH nativos en AArch64 (evita call_op en hooks de plugins)
+static int t_sync(J *j, uint32_t w, uint32_t pc) {
+    Em *e = &j->e;
+    if (!BIT(w, 23)) return 0;  // SWP / SWPB -> fallback
+    uint32_t L = BIT(w, 20), sz = BITS(w, 21, 2), kind = BITS(w, 8, 2);
+    if (kind != 0 || sz == 1 || BITS(w, 10, 2) != 3) return 0;  // solo LDA/STL (LDREX/STREX siguen en C)
+    uint32_t rn = BITS(w, 16, 4), rt = BITS(w, 12, 4), rt2 = BITS(w, 0, 4);
+    if (rn == 15 || (L && rt == 15) || (!L && rt2 == 15)) return 0;
+    int bytes = sz == 0 ? 4 : sz == 2 ? 1 : 2;
+    ld_greg(j, 0, rn, pc);
+    if (rn != 13) set_ip(j, pc), chk(j, pc, bytes, !L);
+    add_uxtw(e, 1, XG, 0);
+    if (L) {
+        uint32_t op = sz == 0 ? 0x88DFFC00u : sz == 2 ? 0x08DFFC00u : 0x48DFFC00u;  // ldar / ldarb / ldarh
+        ins(e, op | (1u << 5) | 0u);
+        st_greg(j, 0, rt);
+    } else {
+        ld_greg(j, 0, rt2, pc);
+        uint32_t op = sz == 0 ? 0x889FFC00u : sz == 2 ? 0x089FFC00u : 0x489FFC00u;  // stlr / stlrb / stlrh
+        ins(e, op | (1u << 5) | 0u);
+    }
+    return 1;
+}
+
+// (Frost9) VLDR/VSTR/VLDM/VSTM/VPUSH/VPOP nativos (copias directas al banco Cpu.v en offset 256)
+static int t_vfp_mem(J *j, uint32_t w, uint32_t pc) {
+    Em *e = &j->e;
+    uint32_t cp = BITS(w, 8, 4);
+    if (cp != 10 && cp != 11) return 0;
+    uint32_t P = BIT(w, 24), U = BIT(w, 23), D = BIT(w, 22), W = BIT(w, 21), L = BIT(w, 20);
+    uint32_t rn = BITS(w, 16, 4), imm8 = BITS(w, 0, 8);
+    int is64 = cp == 11;
+    uint32_t vd = is64 ? ((D << 4) | BITS(w, 12, 4)) : ((BITS(w, 12, 4) << 1) | D);
+    uint32_t step = is64 ? 8u : 4u;
+    if (P && !W) {  // VLDR / VSTR
+        if (rn == 15 && !L) return 0;
+        uint32_t imm = imm8 << 2;
+        if (rn == 15) {
+            uint32_t ea = ((pc + 8u) & ~3u) + (U ? imm : (uint32_t)(-(int32_t)imm));
+            mov_w(e, 0, ea);
+        } else {
+            ld_greg(j, 0, rn, pc);
+            if (imm) addsub_i(e, !U, 0, 0, 0, 0, imm, 0);
+            if (rn != 13) set_ip(j, pc), chk(j, pc, (int)step, !L);
+        }
+        uint32_t voff = 256u + vd * step;
+        if (L) {
+            ldst_rx(e, is64 ? M_LDRX : M_LDRW, 4, XG, 0);
+            ldst(e, is64 ? M_STRX : M_STRW, 4, XC, voff);
+        } else {
+            ldst(e, is64 ? M_LDRX : M_LDRW, 4, XC, voff);
+            ldst_rx(e, is64 ? M_STRX : M_STRW, 4, XG, 0);
+        }
+        return 1;
+    }
+    if ((!P && U) || (P && !U && W)) {  // VLDM / VSTM / VPUSH / VPOP
+        if (rn == 15 || !imm8 || (is64 && (imm8 & 1))) return 0;
+        uint32_t cnt = is64 ? (imm8 >> 1) : imm8;
+        if (!cnt || cnt > 16 || vd + cnt > 32) return 0;
+        uint32_t bytes = imm8 << 2;
+        ld_greg(j, 0, rn, pc);
+        if (P) {
+            addsub_i(e, 1, 0, 0, 0, 0, bytes, 0);
+            mov_rr(e, 2, 0);
+        } else if (W) {
+            addsub_i(e, 0, 0, 0, 2, 0, bytes, 0);
+        }
+        if (rn != 13) set_ip(j, pc), chk(j, pc, (int)step, !L);
+        add_uxtw(e, 1, XG, 0);
+        for (uint32_t k = 0; k < cnt; k++) {
+            uint32_t voff = 256u + (vd + k) * step;
+            uint32_t moff = k * step;
+            if (L) {
+                ldst(e, is64 ? M_LDRX : M_LDRW, 4, 1, moff);
+                ldst(e, is64 ? M_STRX : M_STRW, 4, XC, voff);
+            } else {
+                ldst(e, is64 ? M_LDRX : M_LDRW, 4, XC, voff);
+                ldst(e, is64 ? M_STRX : M_STRW, 4, 1, moff);
+            }
+        }
+        if (W) st_greg(j, 2, rn);
+        return 1;
+    }
+    return 0;
+}
+
 static void thumb_check(J *j, uint32_t pc) {  // (target in w0)
     Em *e = &j->e;
     uint8_t *ok = tbz(e, 0, 0, 0);
@@ -631,7 +723,7 @@ static void emit_insn(J *j, const Op *o, uint32_t pc, int last) {
                         done = 1;
                     }
                 } else if (b4_ && b7) {
-                    if (BITS(w, 5, 2) == 0) done = BIT(w, 24) ? 0 : t_mul(j, w);
+                    if (BITS(w, 5, 2) == 0) done = BIT(w, 24) ? t_sync(j, w, pc) : t_mul(j, w);
                     else done = t_xldst(j, w, pc);
                 } else {
                     done = t_dp(j, w, pc, &pcw);
@@ -664,8 +756,20 @@ static void emit_insn(J *j, const Op *o, uint32_t pc, int last) {
             done = 2;
             break;
         }
+        case 6:
+            done = t_vfp_mem(j, w, pc);
+            break;
         default:
             break;
+        }
+    } else {
+        if ((w & 0xFFFFFF00u) == 0xF57FF000u) {
+            uint32_t mop = BITS(w, 4, 4);
+            if (mop == 1) { mov_w(e, 16, ~0u); ldst(e, M_STRW, 16, XC, (uint32_t)offsetof(Cpu, excl_addr)); done = 1; }
+            else if (mop == 4 || mop == 5) { ins(e, 0xD5033BBFu); done = 1; }  // dmb ish
+            else if (mop == 6) { done = 1; }  // ISB
+        } else if (BITS(w, 26, 6) == 0x3D && (BITS(w, 20, 3) == 1 || BITS(w, 20, 3) == 5) && BITS(w, 12, 4) == 15) {
+            done = 1;  // PLD
         }
     }
     if (pcw) exit_ind(j, LK_NONE, pc + 4);
@@ -748,7 +852,8 @@ static void jit_emit_block(J *j, const Op *ops, const uint32_t *mem, uint32_t n)
     uint32_t pc = j->pc0;
     uint8_t *entry = e->p, *chg[JIT_MAX];
     int nchg = 0;
-    if (!j->test) {
+    int check_words = !j->test && !(jit_fast_plugins() && pc >= 0xF0000000u);
+    if (check_words) {
         mov_w(e, 9, pc);
         add_uxtw(e, 9, XG, 9);
         for (uint32_t i = 0; i < n; i += 2) {
@@ -767,7 +872,7 @@ static void jit_emit_block(J *j, const Op *ops, const uint32_t *mem, uint32_t n)
     if (!j->test) mov_w(e, 16, pc), ldst(e, M_STRW, 16, XIPL, 0);
     for (uint32_t i = 0; i < n; i++) emit_insn(j, &ops[i], pc + 4 * i, i + 1 == n);
     exit_direct(j, pc + 4 * n, 0, pc + 4 * (n - 1));
-    if (!j->test) {
+    if (check_words) {
         for (int i = 0; i < nchg; i++) here(e, chg[i]);
         mov_w(e, 0, pc);
         st_field(j, JO_EXIT, 1);

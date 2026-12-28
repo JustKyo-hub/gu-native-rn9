@@ -469,7 +469,7 @@ static bool hook_in_plugin(const Module *m, uint32_t target, uint32_t detour, bo
     pthread_mutex_unlock(&forge_lock);
     LOG("[forge] hook at %s+%x -> %08x\n", m->name, target - m->base, detour);
     *tramp = slot;
-    return true;
+    { extern volatile uint32_t g_code_gen; __atomic_fetch_add(&g_code_gen, 1, __ATOMIC_RELEASE); } return true;
 }
 
 // false: nothing was hooked (logged), whatever the caller's original pointer says; *tramp: the original (0: none wanted)
