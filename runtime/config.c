@@ -988,6 +988,30 @@ int config_heat_limit_store(int level) {
     const int ok = fputs(level == HEAT_HIGH ? "high\n" : level == HEAT_NONE ? "none\n" : "normal\n", f) >= 0;
     return fclose(f) == 0 && ok;
 }
+static void bt_shield_path(char *buf, size_t size) {
+    char ini[1024];
+    config_path(ini, sizeof ini);
+    const char *slash = strrchr(ini, '/'), *back = strrchr(ini, '\\');
+    if (back && (!slash || back > slash)) slash = back;
+    snprintf(buf, size, "%.*sfrost9_bt_shield.txt", slash ? (int)(slash - ini + 1) : 0, ini);
+}
+int config_bt_shield(void) {
+    char path[1100], word[16] = {0};
+    bt_shield_path(path, sizeof path);
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    const int n = fscanf(f, "%15s", word);
+    fclose(f);
+    return n == 1 && (word[0] == '1' || !strcasecmp(word, "on"));
+}
+int config_bt_shield_store(int on) {
+    char path[1100];
+    bt_shield_path(path, sizeof path);
+    FILE *f = fopen(path, "w");
+    if (!f) return 0;
+    const int ok = fputs(on ? "on\n" : "off\n", f) >= 0;
+    return fclose(f) == 0 && ok;
+}
 void config_path(char *buf, size_t size) {
     const char *e = getenv("MHGU_CONFIG");
     if (e && *e) { snprintf(buf, size, "%s", e); return; }

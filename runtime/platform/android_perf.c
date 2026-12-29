@@ -206,7 +206,8 @@ static float live_fps(void) {
 
 // The target's share of the frame period: MHGU_ADPF_TARGET's, or 100 %; with MHGU_PERF_ADPF70, 70 % at 60 FPS and below
 static int target_pct(float fps) {
-    const int limit = atomic_load_explicit(&heat_limit, memory_order_relaxed);
+    int fm = config_frost9_mode();
+    const int limit = fm == 1 ? 0 : fm == 2 ? 1 : atomic_load_explicit(&heat_limit, memory_order_relaxed);
     if (!pct_given && limit) return limit == 2 ? NO_LIMIT_PCT : HIGH_HEAT_PCT;  // (v11, 1.2)
     return adpf70 && !pct_given && fps < 60.5f ? 70 : pct;
 }
@@ -335,7 +336,9 @@ static void efficiency_follow(APerformanceHintSession *s, int64_t work) {
         }
     }
     if (off) return;
-    if (atomic_load_explicit(&heat_limit, memory_order_relaxed)) {  // (v11, 1.2: high or none, never the efficient cores;
+    int fm_eff = config_frost9_mode();
+    int eff_lim = fm_eff == 1 ? 0 : fm_eff == 2 ? 1 : atomic_load_explicit(&heat_limit, memory_order_relaxed);
+    if (eff_lim) {  // (v11, 1.2 + Frost9: high/boost nunca efficient; Modo fresco permite efficient
                                                                     // back from them at once)
         frames = easy_runs = over = 0, sum = longest = second = 0;
         if (efficient) {
@@ -685,6 +688,7 @@ void perf_hint_frame(void) {
     mem_watch();
     if (log_on < 0) {  // (the first present: the environment, and v11's Heat limit as heat_limit.txt has it)
         perf_set_heat_limit(config_heat_limit());
+        if (config_bt_shield()) frost9_root_apply_bt_shield(1);
         const char *e = getenv("MHGU_ADPF_LOG");
         log_on = e && *e && strcmp(e, "0") != 0;
         e = getenv("MHGU_ADPF_TARGET");
@@ -776,4 +780,117 @@ void perf_set_heat_limit(int level) {
             level == 2 ? "none (No limit, the player's own risk): no efficient cores, the clocks raised soonest; the "
                          "system's and the maker's own thermal limits still apply"
             : level == 1 ? "high (a device with a fan): no efficient cores, the clocks raised sooner" : "normal");
+}
+
+// (Frost9 Build #21) Worker asincrono root (Magisk): perfiles CPU/GPU + blindaje Bluetooth y prioridad
+static pthread_mutex_t f9_root_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t f9_root_cond = PTHREAD_COND_INITIALIZER;
+static bool f9_root_started, f9_atexit_set;
+static int f9_want_mode = -1, f9_want_bt = -1;
+static _Atomic int f9_active_mode;
+
+static const char *F9_CMD_NORMAL =
+    "su -c 'for p in /sys/devices/system/cpu/cpufreq/policy*; do [ -d "$p" ] || continue; "
+    "cat "$p/cpuinfo_min_freq" > "$p/scaling_min_freq" 2>/dev/null; "
+    "cat "$p/cpuinfo_max_freq" > "$p/scaling_max_freq" 2>/dev/null; done; "
+    "[ -w /proc/gpufreq/gpufreq_opp_freq ] && echo 0 > /proc/gpufreq/gpufreq_opp_freq 2>/dev/null' >/dev/null 2>&1";
+
+static const char *F9_CMD_COOL =
+    "su -c 'for p in /sys/devices/system/cpu/cpufreq/policy*; do [ -d "$p" ] || continue; "
+    "cat "$p/cpuinfo_min_freq" > "$p/scaling_min_freq" 2>/dev/null; "
+    "cmax=$(cat "$p/cpuinfo_max_freq"); avail=$(cat "$p/scaling_available_frequencies" 2>/dev/null); "
+    "if [ "$cmax" -gt 1900000 ]; then t=1450000; else t=1380000; fi; best=""; "
+    "for f in $avail; do [ "$f" -le "$t" ] && { [ -z "$best" ] || [ "$f" -gt "$best" ]; } && best="$f"; done; "
+    "[ -n "$best" ] && echo "$best" > "$p/scaling_max_freq" 2>/dev/null; done; "
+    "[ -w /proc/gpufreq/gpufreq_opp_freq ] && echo 0 > /proc/gpufreq/gpufreq_opp_freq 2>/dev/null' >/dev/null 2>&1";
+
+static void frost9_run_mode_cmd(int mode) {
+    int rc = -1;
+    if (mode == 0) {
+        rc = system(F9_CMD_NORMAL);
+    } else if (mode == 1) {
+        rc = system(F9_CMD_COOL);
+    } else if (mode == 2) {
+        char cmd[1152];
+        snprintf(cmd, sizeof cmd,
+            "su -c 'for p in /sys/devices/system/cpu/cpufreq/policy*; do [ -d "$p" ] || continue; "
+            "cat "$p/cpuinfo_max_freq" > "$p/scaling_max_freq" 2>/dev/null; "
+            "cmax=$(cat "$p/cpuinfo_max_freq"); avail=$(cat "$p/scaling_available_frequencies" 2>/dev/null); "
+            "if [ "$cmax" -gt 1900000 ]; then t=1450000; else t=1280000; fi; best=""; "
+            "for f in $avail; do [ "$f" -le "$t" ] && { [ -z "$best" ] || [ "$f" -gt "$best" ]; } && best="$f"; done; "
+            "[ -n "$best" ] && echo "$best" > "$p/scaling_min_freq" 2>/dev/null; done; "
+            "if [ -w /proc/gpufreq/gpufreq_opp_freq ] && grep -q "freq = 850000," /proc/gpufreq/gpufreq_opp_dump 2>/dev/null; "
+            "then echo 850000 > /proc/gpufreq/gpufreq_opp_freq 2>/dev/null; fi; "
+            "renice -n -10 -p %d 2>/dev/null' >/dev/null 2>&1", (int)getpid());
+        rc = system(cmd);
+    }
+    atomic_store_explicit(&f9_active_mode, mode, memory_order_relaxed);
+    LOG("[frost9] power mode -> %s (root rc=%d)\n",
+        mode == 1 ? "cool (30 FPS, CPU <=1.44/1.38 GHz, sombras intactas)"
+                  : mode == 2 ? "fan boost (CPU min 1.44/1.28 GHz, Mali 850 MHz)"
+                              : "normal (clocks de fabrica)", rc);
+}
+
+static void frost9_run_bt_cmd(void) {
+    char cmd[1024];
+    int pid = (int)getpid();
+    snprintf(cmd, sizeof cmd,
+        "su -c 'for p in $(pidof com.android.bluetooth 2>/dev/null); do echo -1000 > "/proc/$p/oom_score_adj" 2>/dev/null; done; "
+        "for t in /proc/%d/task/*; do [ -f "$t/comm" ] || continue; "
+        "case "$(cat "$t/comm" 2>/dev/null)" in shader*|prewarm*) ;; *) renice -n -10 -p "$(basename "$t")" 2>/dev/null ;; esac; done; "
+        "ma=$(grep -m1 MemAvailable /proc/meminfo 2>/dev/null | tr -dc 0-9); "
+        "if [ -n "$ma" ] && [ "$ma" -lt 950000 ]; then sync; echo 1 > /proc/sys/vm/drop_caches 2>/dev/null; fi' >/dev/null 2>&1",
+        pid);
+    int rc = system(cmd);
+    LOG("[frost9] bt shield & thread priority applied (root rc=%d)\n", rc);
+}
+
+static void frost9_root_cleanup(void) {
+    if (atomic_load_explicit(&f9_active_mode, memory_order_relaxed) != 0) {
+        (void)system(F9_CMD_NORMAL);
+        atomic_store_explicit(&f9_active_mode, 0, memory_order_relaxed);
+    }
+}
+
+static void *frost9_root_worker(void *arg) {
+    (void)arg;
+    for (;;) {
+        pthread_mutex_lock(&f9_root_lock);
+        while (f9_want_mode < 0 && f9_want_bt < 0) pthread_cond_wait(&f9_root_cond, &f9_root_lock);
+        int m = f9_want_mode; f9_want_mode = -1;
+        int bt = f9_want_bt; f9_want_bt = -1;
+        pthread_mutex_unlock(&f9_root_lock);
+        if (m >= 0) frost9_run_mode_cmd(m);
+        if (bt > 0) frost9_run_bt_cmd();
+    }
+    return NULL;
+}
+
+static void frost9_root_ensure_worker(void) {
+    if (!f9_root_started) {
+        pthread_t th;
+        if (pthread_create(&th, NULL, frost9_root_worker, NULL) == 0) {
+            pthread_detach(th);
+            f9_root_started = true;
+        }
+    }
+}
+
+void frost9_root_apply_mode(int mode) {
+    mode = mode == 2 ? 2 : mode == 1 ? 1 : 0;
+    pthread_mutex_lock(&f9_root_lock);
+    if (mode != 0 && !f9_atexit_set) { atexit(frost9_root_cleanup); f9_atexit_set = true; }
+    frost9_root_ensure_worker();
+    f9_want_mode = mode;
+    pthread_cond_signal(&f9_root_cond);
+    pthread_mutex_unlock(&f9_root_lock);
+}
+
+void frost9_root_apply_bt_shield(int on) {
+    if (!on) return;
+    pthread_mutex_lock(&f9_root_lock);
+    frost9_root_ensure_worker();
+    f9_want_bt = 1;
+    pthread_cond_signal(&f9_root_cond);
+    pthread_mutex_unlock(&f9_root_lock);
 }

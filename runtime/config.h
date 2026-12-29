@@ -412,6 +412,14 @@ void config_path(char *buf, size_t size);  // the settings file (MHGU_CONFIG, el
 enum { HEAT_NORMAL = 0, HEAT_HIGH = 1, HEAT_NONE = 2 };
 int config_heat_limit(void);
 int config_heat_limit_store(int level);  // 0 when it can't be written
+int config_frost9_mode(void);            // (Frost9) 0 Normal, 1 Modo fresco, 2 Ventilador (boost root)
+void config_set_frost9_mode(int mode);
+int config_bt_shield(void);              // (Frost9) frost9_bt_shield.txt: 0 Off, 1 On
+int config_bt_shield_store(int on);
+#ifdef __ANDROID__
+void frost9_root_apply_mode(int mode);
+void frost9_root_apply_bt_shield(int on);
+#endif
 
 // The settings of the file, one row each (config.c g_settings): what reads, writes and checks them, and what the
 // settings menu (settings_panel.cpp) marks as needing a restart. Quest<number> entries ([Monster HP]) are apart: hp.quest.

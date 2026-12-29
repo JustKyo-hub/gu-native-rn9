@@ -246,7 +246,16 @@ void config_runtime_init(const Config *effective) {
         set_float(&live_fps, f);
     }
 }
-float config_live_fps(void) { return get_float(&live_fps); }
+static SDL_AtomicInt live_frost9_mode;
+int config_frost9_mode(void) { return SDL_GetAtomicInt(&live_frost9_mode); }
+void config_set_frost9_mode(int mode) {
+    mode = mode == 2 ? 2 : mode == 1 ? 1 : 0;
+    SDL_SetAtomicInt(&live_frost9_mode, mode);
+}
+float config_live_fps(void) {
+    float f = get_float(&live_fps);
+    return SDL_GetAtomicInt(&live_frost9_mode) == 1 && f > 30.0f ? 30.0f : f;
+}
 float config_live_fov(void) { return get_float(&live_fov); }
 float config_live_mouse_sensitivity(void) { return get_float(&live_mouse); }
 float config_live_draw_distance(void) { return get_float(&live_draw); }
@@ -312,12 +321,12 @@ int config_live_stats_size(void) { return SDL_GetAtomicInt(&live_stats_size); }
 int config_live_pause_background(void) { return SDL_GetAtomicInt(&live_pause_bg); }
 int config_live_pause_menu(void) { return SDL_GetAtomicInt(&live_pause_menu); }
 int config_live_shadows(void) { return SDL_GetAtomicInt(&live_shadows); }
-int config_live_bloom(void) { return SDL_GetAtomicInt(&live_bloom); }
-int config_live_dof(void) { return SDL_GetAtomicInt(&live_dof); }
+int config_live_bloom(void) { return SDL_GetAtomicInt(&live_frost9_mode) == 1 ? 0 : SDL_GetAtomicInt(&live_bloom); }
+int config_live_dof(void) { return SDL_GetAtomicInt(&live_frost9_mode) == 1 ? 0 : SDL_GetAtomicInt(&live_dof); }
 int config_live_frame_gen(void) { return SDL_GetAtomicInt(&live_frame_gen); }
 int config_live_upscale_sharp(void) { return SDL_GetAtomicInt(&live_upscale_sharp); }
 void config_upscale_test(int sharp) { SDL_SetAtomicInt(&live_upscale_sharp, sharp >= 0 && sharp <= UPSCALE_SGSR1 ? sharp : 0); }
-int config_live_grass(void) { return SDL_GetAtomicInt(&live_grass); }
+int config_live_grass(void) { return SDL_GetAtomicInt(&live_frost9_mode) == 1 ? 0 : SDL_GetAtomicInt(&live_grass); }
 int config_live_near_leaves(void) { return SDL_GetAtomicInt(&live_near_leaves); }
 int config_live_weapon_tree_reveal(void) { return SDL_GetAtomicInt(&live_tree_reveal); }
 int config_live_effects(void) { return SDL_GetAtomicInt(&live_effects); }

@@ -3265,6 +3265,63 @@ void reset_graphics_22() {
     if (config_heat_limit_store(HEAT_NORMAL)) s_heat_limit = HEAT_NORMAL, perf_set_heat_limit(HEAT_NORMAL);
 }
 MENU_ENTRY("graphics", 22, rows_graphics_22, reset_graphics_22);
+int s_bt_shield = -1;
+void rows_graphics_24(std::vector<Row> &r) {
+    int fm = config_frost9_mode();
+    add_choice(r, "frost9.mode", en_es("Frost9 power mode (root)", "Perfil Frost9 (root)"), fm,
+               {en_es("Normal", "Normal"), en_es("Cool mode (no fan)", "Modo fresco (sin luz)"),
+                en_es("Fan boost (root)", "Ventilador (boost)")},
+               [](int v) {
+                   config_set_frost9_mode(v);
+                   frost9_root_apply_mode(v);
+               });
+    r.back().title = en_es("Frost9 power mode (root)", "Perfil Frost9 (root)");
+    r.back().warn = fm == 2;
+    r.back().help = en_es(
+        "Instant manual thermal profile (no restart; always starts in Normal). "
+        "Cool mode: caps at 30 FPS and turns off bloom, depth of field and grass while keeping shadows and effects, "
+        "releases big-core pinning, and caps CPU clocks via root (~1.44 / 1.38 GHz) to keep heat down without a fan. "
+        "Fan boost: raises CPU min clocks (~1.44 / 1.28 GHz), locks Mali GPU at 850 MHz and boosts process priority "
+        "for steadier FPS when playing with a cooler.",
+        "Perfil térmico manual e instantáneo (sin reiniciar; siempre arranca en Normal). "
+        "Modo fresco: limita a 30 FPS y apaga bloom, profundidad de campo y hierba conservando tus sombras y efectos, "
+        "suelta los núcleos grandes y recorta el techo de CPU con root (~1,44 / 1,38 GHz) para frenar el calor sin luz. "
+        "Ventilador (boost): sube el piso de CPU (~1,44 / 1,28 GHz), fija la GPU Mali a 850 MHz y prioriza el juego "
+        "para sostener los FPS usando ventilador.");
+
+    if (s_bt_shield < 0) s_bt_shield = config_bt_shield();
+    Row bt;
+    bt.id = "frost9.btshield";
+    bt.title = en_es("BT shield & priority (root)", "Blindaje BT y prioridad (root)");
+    bt.value = tr(s_bt_shield ? "On" : "Off");
+    bt.toggle = s_bt_shield ? 1 : 0;
+    bt.adjust = [](int d) {
+        int nv = d > 0 ? 1 : 0;
+        if (nv != s_bt_shield && config_bt_shield_store(nv)) {
+            s_bt_shield = nv;
+            if (nv) frost9_root_apply_bt_shield(1);
+        }
+    };
+    bt.activate = []() {
+        int nv = !s_bt_shield;
+        if (config_bt_shield_store(nv)) {
+            s_bt_shield = nv;
+            if (nv) frost9_root_apply_bt_shield(1);
+        }
+    };
+    bt.help = en_es(
+        "Uses Magisk root when enabled and on startup to protect Android Bluetooth from lmkd (oom_score_adj -1000), "
+        "raise game/render thread priority (skipping shader workers), and drop clean caches if free RAM is low.",
+        "Usa root (Magisk) al activarlo y al iniciar el port para proteger el Bluetooth contra lmkd (oom_score_adj -1000), "
+        "dar prioridad a los hilos de juego y render (sin tocar workers de shaders) y vaciar cachés limpios si falta RAM.");
+    r.push_back(std::move(bt));
+}
+void reset_graphics_24() {
+    config_set_frost9_mode(0);
+    frost9_root_apply_mode(0);
+    if (config_bt_shield_store(0)) s_bt_shield = 0;
+}
+MENU_ENTRY("graphics", 24, rows_graphics_24, reset_graphics_24);
 #endif
 void rows_graphics_30(std::vector<Row> &r) { scale_row(r); }
 // (a desktop's: while its Render resolution is Auto)

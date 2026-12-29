@@ -1713,10 +1713,12 @@ static void frost9_pin_little(void) {
 }
 
 extern int perf_get_heat_limit(void);
+extern int config_frost9_mode(void);
 static void frost9_update_render_affinity(void) {
     if (getenv("MHGU_NO_BIG_PIN")) return;
     static __thread int applied = -1;
-    int hl = perf_get_heat_limit();
+    int fm = config_frost9_mode();
+    int hl = fm == 1 ? 0 : fm == 2 ? 1 : perf_get_heat_limit();
     if (hl == applied) return;
     pthread_once(&frost9_little_once, frost9_detect_little_cores);
     if (!frost9_have_big) { applied = hl; return; }
