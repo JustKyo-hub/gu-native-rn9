@@ -790,18 +790,18 @@ static int f9_want_mode = -1, f9_want_bt = -1;
 static _Atomic int f9_active_mode;
 
 static const char *F9_CMD_NORMAL =
-    "su -c 'for p in /sys/devices/system/cpu/cpufreq/policy*; do [ -d "$p" ] || continue; "
-    "cat "$p/cpuinfo_min_freq" > "$p/scaling_min_freq" 2>/dev/null; "
-    "cat "$p/cpuinfo_max_freq" > "$p/scaling_max_freq" 2>/dev/null; done; "
+    "su -c 'for p in /sys/devices/system/cpu/cpufreq/policy*; do [ -d \"$p\" ] || continue; "
+    "cat \"$p/cpuinfo_min_freq\" > \"$p/scaling_min_freq\" 2>/dev/null; "
+    "cat \"$p/cpuinfo_max_freq\" > \"$p/scaling_max_freq\" 2>/dev/null; done; "
     "[ -w /proc/gpufreq/gpufreq_opp_freq ] && echo 0 > /proc/gpufreq/gpufreq_opp_freq 2>/dev/null' >/dev/null 2>&1";
 
 static const char *F9_CMD_COOL =
-    "su -c 'for p in /sys/devices/system/cpu/cpufreq/policy*; do [ -d "$p" ] || continue; "
-    "cat "$p/cpuinfo_min_freq" > "$p/scaling_min_freq" 2>/dev/null; "
-    "cmax=$(cat "$p/cpuinfo_max_freq"); avail=$(cat "$p/scaling_available_frequencies" 2>/dev/null); "
-    "if [ "$cmax" -gt 1900000 ]; then t=1450000; else t=1380000; fi; best=""; "
-    "for f in $avail; do [ "$f" -le "$t" ] && { [ -z "$best" ] || [ "$f" -gt "$best" ]; } && best="$f"; done; "
-    "[ -n "$best" ] && echo "$best" > "$p/scaling_max_freq" 2>/dev/null; done; "
+    "su -c 'for p in /sys/devices/system/cpu/cpufreq/policy*; do [ -d \"$p\" ] || continue; "
+    "cat \"$p/cpuinfo_min_freq\" > \"$p/scaling_min_freq\" 2>/dev/null; "
+    "cmax=$(cat \"$p/cpuinfo_max_freq\"); avail=$(cat \"$p/scaling_available_frequencies\" 2>/dev/null); "
+    "if [ \"$cmax\" -gt 1900000 ]; then t=1450000; else t=1380000; fi; best=\"\"; "
+    "for f in $avail; do [ \"$f\" -le \"$t\" ] && { [ -z \"$best\" ] || [ \"$f\" -gt \"$best\" ]; } && best=\"$f\"; done; "
+    "[ -n \"$best\" ] && echo \"$best\" > \"$p/scaling_max_freq\" 2>/dev/null; done; "
     "[ -w /proc/gpufreq/gpufreq_opp_freq ] && echo 0 > /proc/gpufreq/gpufreq_opp_freq 2>/dev/null' >/dev/null 2>&1";
 
 static void frost9_run_mode_cmd(int mode) {
@@ -813,13 +813,13 @@ static void frost9_run_mode_cmd(int mode) {
     } else if (mode == 2) {
         char cmd[1152];
         snprintf(cmd, sizeof cmd,
-            "su -c 'for p in /sys/devices/system/cpu/cpufreq/policy*; do [ -d "$p" ] || continue; "
-            "cat "$p/cpuinfo_max_freq" > "$p/scaling_max_freq" 2>/dev/null; "
-            "cmax=$(cat "$p/cpuinfo_max_freq"); avail=$(cat "$p/scaling_available_frequencies" 2>/dev/null); "
-            "if [ "$cmax" -gt 1900000 ]; then t=1450000; else t=1280000; fi; best=""; "
-            "for f in $avail; do [ "$f" -le "$t" ] && { [ -z "$best" ] || [ "$f" -gt "$best" ]; } && best="$f"; done; "
-            "[ -n "$best" ] && echo "$best" > "$p/scaling_min_freq" 2>/dev/null; done; "
-            "if [ -w /proc/gpufreq/gpufreq_opp_freq ] && grep -q "freq = 850000," /proc/gpufreq/gpufreq_opp_dump 2>/dev/null; "
+            "su -c 'for p in /sys/devices/system/cpu/cpufreq/policy*; do [ -d \"$p\" ] || continue; "
+            "cat \"$p/cpuinfo_max_freq\" > \"$p/scaling_max_freq\" 2>/dev/null; "
+            "cmax=$(cat \"$p/cpuinfo_max_freq\"); avail=$(cat \"$p/scaling_available_frequencies\" 2>/dev/null); "
+            "if [ \"$cmax\" -gt 1900000 ]; then t=1450000; else t=1280000; fi; best=\"\"; "
+            "for f in $avail; do [ \"$f\" -le \"$t\" ] && { [ -z \"$best\" ] || [ \"$f\" -gt \"$best\" ]; } && best=\"$f\"; done; "
+            "[ -n \"$best\" ] && echo \"$best\" > \"$p/scaling_min_freq\" 2>/dev/null; done; "
+            "if [ -w /proc/gpufreq/gpufreq_opp_freq ] && grep -q \"freq = 850000,\" /proc/gpufreq/gpufreq_opp_dump 2>/dev/null; "
             "then echo 850000 > /proc/gpufreq/gpufreq_opp_freq 2>/dev/null; fi; "
             "renice -n -10 -p %d 2>/dev/null' >/dev/null 2>&1", (int)getpid());
         rc = system(cmd);
@@ -835,11 +835,11 @@ static void frost9_run_bt_cmd(void) {
     char cmd[1024];
     int pid = (int)getpid();
     snprintf(cmd, sizeof cmd,
-        "su -c 'for p in $(pidof com.android.bluetooth 2>/dev/null); do echo -1000 > "/proc/$p/oom_score_adj" 2>/dev/null; done; "
-        "for t in /proc/%d/task/*; do [ -f "$t/comm" ] || continue; "
-        "case "$(cat "$t/comm" 2>/dev/null)" in shader*|prewarm*) ;; *) renice -n -10 -p "$(basename "$t")" 2>/dev/null ;; esac; done; "
+        "su -c 'for p in $(pidof com.android.bluetooth 2>/dev/null); do echo -1000 > \"/proc/$p/oom_score_adj\" 2>/dev/null; done; "
+        "for t in /proc/%d/task/*; do [ -f \"$t/comm\" ] || continue; "
+        "case \"$(cat \"$t/comm\" 2>/dev/null)\" in shader*|prewarm*) ;; *) renice -n -10 -p \"$(basename \"$t\")\" 2>/dev/null ;; esac; done; "
         "ma=$(grep -m1 MemAvailable /proc/meminfo 2>/dev/null | tr -dc 0-9); "
-        "if [ -n "$ma" ] && [ "$ma" -lt 950000 ]; then sync; echo 1 > /proc/sys/vm/drop_caches 2>/dev/null; fi' >/dev/null 2>&1",
+        "if [ -n \"$ma\" ] && [ \"$ma\" -lt 950000 ]; then sync; echo 1 > /proc/sys/vm/drop_caches 2>/dev/null; fi' >/dev/null 2>&1",
         pid);
     int rc = system(cmd);
     LOG("[frost9] bt shield & thread priority applied (root rc=%d)\n", rc);
